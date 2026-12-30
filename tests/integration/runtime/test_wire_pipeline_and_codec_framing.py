@@ -118,7 +118,7 @@ async def test_listener_listen_and_unlisten_preserve_buffered_notifications(
 
         await listener.listen(secondary_ch)
         note = await listener.recv(timeout=0.2)
-        assert note is not None
+        assert isinstance(note, pgd.runtime.Notification)
         assert note.channel == "dorm_events_primary"
         assert note.payload == "payload-before-subscribe"
 

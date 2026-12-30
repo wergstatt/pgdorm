@@ -58,7 +58,10 @@ async def test_per_statement_timing_names_row_locked_statement_and_correlates_re
     pool_a = await pgd.Pool.connect(pg_db.dsn, max_size=2)
     pool_b = await pgd.Pool.connect(pg_db.dsn, max_size=2)
     try:
-        # Hold a row lock on r2 from pool_a for 250ms while pool_b runs a 3-stmt pipeline.
+        # Warm up pool_b connection so fast_1 is not skewed by first-connect jitter under PgBouncer.
+        assert await pool_b.scalar(pgd.lit(1)) == 1
+
+        # Hold a row lock on r2 from pool_a for 300ms while pool_b runs a 3-stmt pipeline.
         lock_acquired = asyncio.Event()
 
         async def _hold_lock() -> None:
@@ -67,7 +70,7 @@ async def test_per_statement_timing_names_row_locked_statement_and_correlates_re
                     pgd.select(Region).where(Region.region_id == r2.region_id).for_update()
                 )
                 lock_acquired.set()
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.30)
 
         holder = asyncio.create_task(_hold_lock())
         await lock_acquired.wait()
@@ -91,9 +94,10 @@ async def test_per_statement_timing_names_row_locked_statement_and_correlates_re
         assert by_tag["slow_locked"].wall_us is not None
         assert by_tag["fast_1"].wall_us is not None
         assert by_tag["fast_2"].wall_us is not None
-        # The row-locked statement must dominate arrival delta (> 100ms vs < 50ms for fast reads).
+        # The row-locked statement must dominate arrival delta (> 100ms vs fast reads).
         assert by_tag["slow_locked"].wall_us >= 100_000
-        assert by_tag["slow_locked"].wall_us > by_tag["fast_1"].wall_us * 5
+        assert by_tag["slow_locked"].wall_us > by_tag["fast_1"].wall_us * 3
+        assert by_tag["slow_locked"].wall_us > by_tag["fast_2"].wall_us * 3
 
         # Transaction correlation across retry_transaction attempts
         attempts_seen = 0

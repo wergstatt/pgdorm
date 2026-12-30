@@ -91,7 +91,10 @@ def test_sti_merge_injects_discriminator_and_blocks_wrong_variant_values() -> No
     assert "read_parity_kind_type_id" in c_bn.sql
     assert SoftDeleteCardPay.__pg_meta__.variant in c_bn.params
 
+    from typing import Any
+
     # Wrong discriminator value in insert arm rejected
+    bad_disc: dict[str, Any] = {disc_col: pgd.lit(bank_v)}
     with pytest.raises(pgd.errors.QueryBuildError, match="discriminator column"):
         (
             pgd.merge(CardPayment)
@@ -100,7 +103,7 @@ def test_sti_merge_injects_discriminator_and_blocks_wrong_variant_values() -> No
             .when_not_matched_insert(
                 booking_id=Booking.booking_id,
                 amount=pgd.lit(Decimal("1.00")),
-                **{disc_col: pgd.lit(bank_v)},
+                **bad_disc,
             )
         )
 
@@ -110,7 +113,7 @@ def test_sti_merge_injects_discriminator_and_blocks_wrong_variant_values() -> No
             pgd.merge(CardPayment)
             .using(Booking)
             .on(CardPayment.booking_id)
-            .when_matched_update(**{disc_col: pgd.lit(bank_v)})
+            .when_matched_update(**bad_disc)
         )
 
     with pytest.raises(pgd.errors.QueryBuildError, match="discriminator column"):
@@ -118,7 +121,7 @@ def test_sti_merge_injects_discriminator_and_blocks_wrong_variant_values() -> No
             pgd.merge(CardPayment)
             .using(Booking)
             .on(CardPayment.booking_id)
-            .when_not_matched_by_source_update(**{disc_col: pgd.lit(bank_v)})
+            .when_not_matched_by_source_update(**bad_disc)
         )
 
     # Inserting into STI root via MERGE rejected
@@ -162,9 +165,9 @@ def test_prepared_param_in_limit_and_offset_with_runtime_validation() -> None:
     # Negative, None, and bool values rejected at bind time
     for bad in (-1, None, True):
         with pytest.raises(ValueError, match="limit\\(\\) requires a non-negative integer"):
-            pgd.compile(pq.bind(n=bad, skip=0))  # ty: ignore[invalid-argument-type]
+            pgd.compile(pq.bind(n=bad, skip=0))
         with pytest.raises(ValueError, match="offset\\(\\) requires a non-negative integer"):
-            pgd.compile(pq.bind(n=5, skip=bad))  # ty: ignore[invalid-argument-type]
+            pgd.compile(pq.bind(n=5, skip=bad))
 
     # Non-integer param rejected at build time
     with pytest.raises(pgd.errors.QueryBuildError, match="integer type"):

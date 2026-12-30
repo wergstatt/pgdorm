@@ -64,8 +64,10 @@ class _DummyConn(_dc.PgConnection):
         *,
         on_flush: object = None,
         stmt_offset: int = 0,
+        report_stmt_index: bool = False,
+        per_statement_timing: bool = False,
     ) -> list[Any]:
-        _ = (stmts, on_flush, stmt_offset)
+        _ = (stmts, on_flush, stmt_offset, report_stmt_index, per_statement_timing)
         return []
 
 
@@ -198,8 +200,10 @@ async def test_pool_engine_concurrent_threads_acquire_and_close_no_deadlock_or_b
             *,
             on_flush: object = None,
             stmt_offset: int = 0,
+            report_stmt_index: bool = False,
+            per_statement_timing: bool = False,
         ) -> list[Any]:
-            _ = (stmts, on_flush, stmt_offset)
+            _ = (stmts, on_flush, stmt_offset, report_stmt_index, per_statement_timing)
             raise asyncio.CancelledError
 
     eng_c = _HookedEngine(_CancelConn, max_size=1)

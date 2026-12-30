@@ -187,7 +187,7 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
         async with lazy_pool.listen(ch) as listener:
             await lazy_pool.notify(ch, "alive")
             note = await listener.recv(timeout=2.0)
-            assert note is not None
+            assert isinstance(note, pgd.runtime.Notification)
             assert note.payload == "alive"
     finally:
         await lazy_pool.close()

@@ -298,9 +298,10 @@ class StubPgConn(_conn_mod.PgConnection):
         *,
         on_flush: Callable[[Any], None] | None = None,
         stmt_offset: int = 0,
+        report_stmt_index: bool = False,
         per_statement_timing: bool = False,
     ) -> list[Any]:
-        _ = (on_flush, stmt_offset, per_statement_timing)
+        _ = (on_flush, stmt_offset, report_stmt_index, per_statement_timing)
         if self.fail_batch:
             raise ConnectionError("batch failed")
         self.recorded_sqls.extend(s.sql for s in stmts)

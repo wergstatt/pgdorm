@@ -24,6 +24,7 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
     sfx = pg_db.schema[-8:]
     r_parent, r_member = f"cov_p_{sfx}", f"cov_m_{sfx}"
     other_sch = f"{pg_db.schema}_other"
+    null_lock_sch = f"{pg_db.schema}_null_lock"
     hb1_sch, hb2_sch = f"{pg_db.schema}_hb1", f"{pg_db.schema}_hb2"
     backfill_mod = importlib.import_module("pgdorm.migrate._exec._backfill")
     lq_mod = importlib.import_module("pgdorm.migrate._exec._ledger_queries")
@@ -156,8 +157,8 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
             )
         )
         ledger_mod = importlib.import_module("pgdorm.migrate._exec._ledger")
-        # Seed a RUNNING MigrationRecord with a different locked_by so `locked_by = $4`
-        # evaluates FALSE under conjunction-guarded SQL coverage.
+        # Seed RUNNING records (different locked_by + NULL locked_by) and an APPLIED record
+        # so leased backfill probes hit migration_status_type_id FALSE and locked_by FALSE/UNKNOWN.
         running_other = await pg_db.one(
             pgd.insert(rec_cls)
             .values(
@@ -167,6 +168,36 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
                     checksum=uuid4(),
                     target_schema=other_sch,
                     migration_status_type_id=pgm_exec.MigrationStatus.RUNNING,
+                    migration_mode_type_id=pgm_exec.MigrationMode.SYNC,
+                    locked_by="other-runner",
+                )
+            )
+            .returning(rec_cls)
+        )
+        running_null_locker = await pg_db.one(
+            pgd.insert(rec_cls)
+            .values(
+                rec_cls(
+                    version="20990101_000098",
+                    title="null_locker",
+                    checksum=uuid4(),
+                    target_schema=null_lock_sch,
+                    migration_status_type_id=pgm_exec.MigrationStatus.RUNNING,
+                    migration_mode_type_id=pgm_exec.MigrationMode.SYNC,
+                    locked_by=None,
+                )
+            )
+            .returning(rec_cls)
+        )
+        applied_other = await pg_db.one(
+            pgd.insert(rec_cls)
+            .values(
+                rec_cls(
+                    version="20990101_000099",
+                    title="applied_other",
+                    checksum=uuid4(),
+                    target_schema=other_sch,
+                    migration_status_type_id=pgm_exec.MigrationStatus.APPLIED,
                     migration_mode_type_id=pgm_exec.MigrationMode.SYNC,
                     locked_by="other-runner",
                 )
@@ -199,6 +230,22 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
         wrong_owner_lease = ledger_mod.MigrationLease(
             rec_id=running_other.migration_record_id, target_schema=pg_db.schema, owner="ghost"
         )
+        null_owner_lease = ledger_mod.MigrationLease(
+            rec_id=running_null_locker.migration_record_id,
+            target_schema=pg_db.schema,
+            owner="ghost",
+        )
+        applied_lease = ledger_mod.MigrationLease(
+            rec_id=applied_other.migration_record_id, target_schema=pg_db.schema, owner="ghost"
+        )
+        spec_cur = backfill_mod._BatchSpec(
+            table=Region,
+            pk_col=Region.region_id,
+            where=Region.name == "Zeta",
+            resolved_values={"name": "ZetaDone"},
+            batch_size=1,
+            lock_timeout="2s",
+        )
         tok = backfill_mod.ACTIVE_MIGRATION_LEASE.set(missing_lease)
         try:
             with pytest.raises(pgdm.MigrationLockError, match="lost during backfill"):
@@ -209,24 +256,21 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
                     values={"name": "ZetaDone"},
                     batch_size=1,
                 )
-            # Also exercise cursor-advanced leased backfill batch with a mismatched owner.
-            spec_cur = backfill_mod._BatchSpec(
-                table=Region,
-                pk_col=Region.region_id,
-                where=Region.name == "Zeta",
-                resolved_values={"name": "ZetaDone"},
-                batch_size=1,
-                lock_timeout="2s",
-            )
-            backfill_mod.ACTIVE_MIGRATION_LEASE.set(wrong_owner_lease)
-            with pytest.raises(pgdm.MigrationLockError, match="lost during backfill"):
-                await backfill_mod._run_single_batch(pg_db, spec_cur, cursor=0)
+            for lease_case in (wrong_owner_lease, null_owner_lease, applied_lease):
+                backfill_mod.ACTIVE_MIGRATION_LEASE.set(lease_case)
+                for cur_arg in (None, 0):
+                    with pytest.raises(pgdm.MigrationLockError, match="lost during backfill"):
+                        await backfill_mod._run_single_batch(pg_db, spec_cur, cursor=cur_arg)
         finally:
             backfill_mod.ACTIVE_MIGRATION_LEASE.reset(tok)
         await pg_db.execute(
             pgd.update(rec_cls)
             .set(migration_status_type_id=pgm_exec.MigrationStatus.APPLIED)
-            .where(rec_cls.migration_record_id == running_other.migration_record_id)
+            .where(
+                rec_cls.migration_record_id.in_any(
+                    (running_other.migration_record_id, running_null_locker.migration_record_id)
+                )
+            )
         )
         await pgdm.backfill_batches(
             pg_db,
@@ -332,7 +376,9 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
             assert await hb_lease.attach_backend(pg_db, 1, None) is False
     finally:
         await pg_db.execute(
-            pgd.delete(rec_cls).where(rec_cls.target_schema.in_any((other_sch, hb1_sch, hb2_sch)))
+            pgd.delete(rec_cls).where(
+                rec_cls.target_schema.in_any((other_sch, null_lock_sch, hb1_sch, hb2_sch))
+            )
         )
         await pgdm.apply_ddl(
             pg_db,

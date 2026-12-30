@@ -47,7 +47,7 @@ def test_stmt_index_none_for_single_statements_and_zero_based_for_pipelines() ->
     err_single = _dc.build_stmt_wire_error(
         batch_single,
         len(prefix),
-        _fake_psy_err(),
+        _fake_psy_err(),  # ty: ignore[invalid-argument-type]
         stmt_offset=0,
         report_stmt_index=False,
     )
@@ -58,14 +58,14 @@ def test_stmt_index_none_for_single_statements_and_zero_based_for_pipelines() ->
     err_p0 = _dc.build_stmt_wire_error(
         batch_pipe,
         len(prefix),
-        _fake_psy_err(),
+        _fake_psy_err(),  # ty: ignore[invalid-argument-type]
         stmt_offset=0,
         report_stmt_index=True,
     )
     err_p1 = _dc.build_stmt_wire_error(
         batch_pipe,
         len(prefix) + 1,
-        _fake_psy_err(),
+        _fake_psy_err(),  # ty: ignore[invalid-argument-type]
         stmt_offset=0,
         report_stmt_index=True,
     )
@@ -83,8 +83,10 @@ def test_tx_options_defer_resolves_fk_and_fuses_set_constraints_into_begin_prefi
     scoped = _ts.prepare_scoped_tx_options((("app.x", "1"),), opts)
     assert scoped.defer == opts.defer
 
+    from typing import Any
+
     # Fused into TxEnvelope.for_tx_options prefix as an internal statement
-    fake_eng = SimpleNamespace(pool_mode=pgd.enums.PoolMode.SESSION, search_path_sql=None)
+    fake_eng: Any = SimpleNamespace(pool_mode=pgd.enums.PoolMode.SESSION, search_path_sql=None)
     env = _cw.TxEnvelope.for_tx_options(fake_eng, opts)
     assert any(
         s.sql.startswith("SET CONSTRAINTS ") and s.sql.endswith(" DEFERRED") and s.internal

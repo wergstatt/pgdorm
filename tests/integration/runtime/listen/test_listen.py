@@ -62,7 +62,7 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
         # 1. Direct notify arrives immediately with exact channel + payload + sender pid
         await dorm_db.notify(channel, "order:42")
         note = await listener.recv(timeout=2.0)
-        assert note is not None
+        assert isinstance(note, pgd.runtime.Notification)
         assert note.channel == channel.name
         assert note.payload == "order:42"
         assert note.pid > 0
@@ -83,7 +83,7 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
             await tx.notify(channel, "committed:99")
 
         committed = await listener.recv(timeout=2.0)
-        assert committed is not None
+        assert isinstance(committed, pgd.runtime.Notification)
         assert committed.payload == "committed:99"
 
         await listener.unlisten(channel)
@@ -107,6 +107,7 @@ async def test_listen_async_iterator_and_dynamic_channel_subscribe(
 
         received: list[tuple[str, str]] = []
         async for note in listener:
+            assert isinstance(note, pgd.runtime.Notification)
             received.append((note.channel, note.payload))
             if len(received) == 2:
                 break
@@ -143,13 +144,13 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
             await tx.notify(pyd_ch, pyd_payload)
 
         got_dc = await multi_listener.recv(timeout=2.0)
-        assert got_dc is not None
+        assert isinstance(got_dc, pgd.runtime.Notification)
         assert got_dc.channel == dc_ch.name
         assert got_dc.payload == dc_payload
         assert got_dc.reconnected is False
 
         got_pyd = await multi_listener.recv(timeout=2.0)
-        assert got_pyd is not None
+        assert isinstance(got_pyd, pgd.runtime.Notification)
         assert got_pyd.channel == pyd_ch.name
         assert got_pyd.payload == pyd_payload
         assert got_pyd.reconnected is False
@@ -164,8 +165,8 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
             await tx.notify(union_ch, ev_deleted)
         n1 = await union_listener.recv(timeout=2.0)
         n2 = await union_listener.recv(timeout=2.0)
-        assert n1 is not None
-        assert n2 is not None
+        assert isinstance(n1, pgd.runtime.Notification)
+        assert isinstance(n2, pgd.runtime.Notification)
         assert n1.payload == ev_created
         assert n2.payload == ev_deleted
 
@@ -175,7 +176,11 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     async with close_pool.listen(pgd.Channel(f"close_ch_{pg_db.schema}")) as listener:
 
         async def _consume() -> list[str]:
-            return [note.payload async for note in listener]
+            return [
+                note.payload
+                async for note in listener
+                if isinstance(note, pgd.runtime.Notification)
+            ]
 
         consumer = asyncio.create_task(_consume())
         await asyncio.sleep(0.05)
@@ -229,7 +234,7 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
         ):
             await pg_db.notify(reconn_ch, "before-drop")
             first = await listener.recv(timeout=2.0)
-            assert first is not None
+            assert isinstance(first, pgd.runtime.Notification)
             assert first.payload == "before-drop"
             assert first.reconnected is False
 
@@ -250,17 +255,18 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
                 await pg_db.notify(reconn_ch, "after-reconnect")
                 await asyncio.sleep(0.05)
             second = await recv_task
-            assert second is not None
+            assert isinstance(second, pgd.runtime.Notification)
             assert second.payload == "after-reconnect"
             assert second.reconnected is True
 
             # Drain any duplicate post-reconnect notify before asserting steady-state delivery
             while (extra := await listener.recv(timeout=0.05)) is not None:
+                assert isinstance(extra, pgd.runtime.Notification)
                 assert extra.payload == "after-reconnect"
 
             await pg_db.notify(reconn_ch, "steady")
             third = await listener.recv(timeout=2.0)
-            assert third is not None
+            assert isinstance(third, pgd.runtime.Notification)
             assert third.payload == "steady"
             assert third.reconnected is False
     finally:
@@ -319,7 +325,7 @@ async def test_listen_dynamic_subscribe_across_drop_and_reconnect(
         ):
             await pg_db.notify(ch_a, "1")
             first = await listener.recv(timeout=2.0)
-            assert first is not None
+            assert isinstance(first, pgd.runtime.Notification)
             assert (first.channel, first.payload) == (ch_a.name, "1")
 
             # Drop the listener connection before dynamically subscribing to ch_b.
@@ -342,16 +348,17 @@ async def test_listen_dynamic_subscribe_across_drop_and_reconnect(
                 await pg_db.notify(ch_b, "2")
                 await asyncio.sleep(0.05)
             second = await recv_task
-            assert second is not None
+            assert isinstance(second, pgd.runtime.Notification)
             assert (second.channel, second.payload) == (ch_b.name, "2")
             assert second.reconnected is True
 
             while (extra := await listener.recv(timeout=0.05)) is not None:
+                assert isinstance(extra, pgd.runtime.Notification)
                 assert (extra.channel, extra.payload) == (ch_b.name, "2")
 
             await pg_db.notify(ch_a, "3")
             third = await listener.recv(timeout=2.0)
-            assert third is not None
+            assert isinstance(third, pgd.runtime.Notification)
             assert (third.channel, third.payload) == (ch_a.name, "3")
     finally:
         proxy.close()

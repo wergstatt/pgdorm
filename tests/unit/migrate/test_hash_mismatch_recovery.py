@@ -311,7 +311,7 @@ async def test_accept_schema_ledger_runner_upgrade_and_unformatted_warnings(
     app_mod: Any = importlib.import_module("pgdorm.migrate._exec._app")
     monkeypatch.setattr(app_mod, "upgrade_schema", _fake_upgrade_schema)
     app = pgdm.MigrationApp(tables=(Region,), migrations=(m0,), schema="core")
-    await app.upgrade(rw_stub, accept_schema="001")
+    await app.upgrade(rw_stub, accept_schema="001")  # ty: ignore[invalid-argument-type]
     assert seen_pol[-1].accept_schema == "001"
 
     # 6. verify.plan_migration warns on unformatted_tables

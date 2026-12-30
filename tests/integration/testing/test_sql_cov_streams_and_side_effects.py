@@ -312,7 +312,7 @@ async def _exercise_config_notify_and_lock_side_effects(pg_db: TestDB, g1: Guest
             .tag("safety.se_pg_notify")
         )
         first_msg = await asyncio.wait_for(listener.recv(), timeout=2.0)
-        assert first_msg is not None
+        assert isinstance(first_msg, pgd.runtime.Notification)
         assert first_msg.payload == "se-1@savanna.org"
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(listener.recv(), timeout=0.15)

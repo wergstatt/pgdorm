@@ -285,9 +285,9 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
 
     # InsertMany edge cases
     with pytest.raises(TypeError, match="Room or Create instance"):
-        pgd.insert(Room).values("not_a_seq")
+        pgd.insert(Room).values("not_a_seq")  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="or pass by_name=True"):
-        pgd.insert(Room).values([{"number": "101"}])
+        pgd.insert(Room).values([{"number": "101"}])  # ty: ignore[no-matching-overload]
 
     @dataclass(frozen=True)
     class _RoomRow:

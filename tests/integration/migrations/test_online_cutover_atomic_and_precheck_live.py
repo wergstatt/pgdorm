@@ -52,15 +52,16 @@ async def test_zero_copy_range_cutover_under_concurrent_writers_and_destructive_
     await pg_db.execute(
         pgd.insert(GuestReview).values(
             [
-                GuestReview(
-                    guest_id=guest.guest_id,
-                    title=f"seed-{i}",
-                    body="body",
-                    score=Decimal("4.5"),
-                    created_at=base_ts + timedelta(hours=i),
-                )
+                {
+                    "guest_id": guest.guest_id,
+                    "title": f"seed-{i}",
+                    "body": "body",
+                    "score": Decimal("4.5"),
+                    "created_at": base_ts + timedelta(hours=i),
+                }
                 for i in range(25)
-            ]
+            ],
+            by_name=True,
         )
     )
 
@@ -109,13 +110,14 @@ async def test_zero_copy_range_cutover_under_concurrent_writers_and_destructive_
             try:
                 await writer_pool.execute(
                     pgd.insert(GuestReview).values(
-                        GuestReview(
-                            guest_id=guest.guest_id,
-                            title=title,
-                            body="live",
-                            score=Decimal("5.0"),
-                            created_at=base_ts + timedelta(minutes=i),
-                        )
+                        {
+                            "guest_id": guest.guest_id,
+                            "title": title,
+                            "body": "live",
+                            "score": Decimal("5.0"),
+                            "created_at": base_ts + timedelta(minutes=i),
+                        },
+                        by_name=True,
                     )
                 )
                 written_titles.append(title)
@@ -135,13 +137,14 @@ async def test_zero_copy_range_cutover_under_concurrent_writers_and_destructive_
         # Insert a post-cutover row into the default partition too!
         await writer_pool.execute(
             pgd.insert(GuestReview).values(
-                GuestReview(
-                    guest_id=guest.guest_id,
-                    title="post-cutover",
-                    body="new",
-                    score=Decimal("5.0"),
-                    created_at=cut_ts + timedelta(days=5),
-                )
+                {
+                    "guest_id": guest.guest_id,
+                    "title": "post-cutover",
+                    "body": "new",
+                    "score": Decimal("5.0"),
+                    "created_at": cut_ts + timedelta(days=5),
+                },
+                by_name=True,
             )
         )
         written_titles.append("post-cutover")

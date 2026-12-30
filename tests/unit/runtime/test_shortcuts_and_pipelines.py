@@ -404,7 +404,7 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
         ).sql
     )
     with pytest.raises(pgd.errors.QueryBuildError, match="expects a Table instance or Create DTO"):
-        sc.build_insert_many_stmt(["bad"])
+        sc.build_insert_many_stmt(["bad"])  # ty: ignore[invalid-argument-type]
 
     pipe2 = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]
     h_empty = pipe2.insert([])

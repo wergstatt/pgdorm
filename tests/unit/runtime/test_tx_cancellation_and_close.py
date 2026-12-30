@@ -141,8 +141,10 @@ async def test_shielded_commit_task_grace_second_cancel_and_notes() -> None:
             *,
             on_flush: Callable[[Any], None] | None = None,
             stmt_offset: int = 0,
+            report_stmt_index: bool = False,
+            per_statement_timing: bool = False,
         ) -> list[Any]:
-            _ = (on_flush, stmt_offset)
+            _ = (on_flush, stmt_offset, report_stmt_index, per_statement_timing)
             commit_started.set()
             await commit_gate.wait()
             events.append("committed_on_wire")

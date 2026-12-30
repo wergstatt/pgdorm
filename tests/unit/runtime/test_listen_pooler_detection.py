@@ -88,11 +88,12 @@ async def test_listener_rejects_transaction_pooler_on_initial_and_reconnect() ->
 async def test_listener_and_doctor_edge_branches() -> None:
     import importlib
     from types import SimpleNamespace
+    from typing import Any
 
     import pgdorm as pgd
 
-    dl = importlib.import_module("pgdorm.runtime._primitives._driver_listener")
-    doc = importlib.import_module("pgdorm.runtime._pool._doctor")
+    dl: Any = importlib.import_module("pgdorm.runtime._primitives._driver_listener")
+    doc: Any = importlib.import_module("pgdorm.runtime._pool._doctor")
 
     # extract_live_backend_pid on empty rows -> None
     assert dl.extract_live_backend_pid(SimpleNamespace(rows=())) is None

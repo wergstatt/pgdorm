@@ -37,7 +37,7 @@ class _FakeListenConn:
         for s in stmts:
             sql = getattr(s, "sql", "")
             self.listened.append(sql)
-            rows = [(123,)] if "pg_backend_pid" in sql else []
+            rows: list[object] = [(123,)] if "pg_backend_pid" in sql else []
             out.append(
                 _wt.WireStmtResult(
                     columns=(),
@@ -68,8 +68,11 @@ class _FakeListenConn:
 
 
 async def test_listener_without_reconnect_raises_on_disconnect_and_cleanly_ends_on_close() -> None:
+    from typing import Any
+
+    dl: Any = _dl
     conn = _FakeListenConn([OSError("connection terminated")])
-    raw = _dl.RawListener(conn, ["ch"], connect_fn=lambda: None, auto_reconnect=False)
+    raw = dl.RawListener(conn, ["ch"], connect_fn=lambda: None, auto_reconnect=False)
     listener = _lst.Listener(raw, decoders={"ch": lambda s: s})
 
     with pytest.raises(pgd.runtime.WireTransportError):
@@ -77,7 +80,7 @@ async def test_listener_without_reconnect_raises_on_disconnect_and_cleanly_ends_
 
     # EOF (None with is_closed=True) also raises rather than looking like a timeout
     conn2 = _FakeListenConn([], closed_after_none=True)
-    raw2 = _dl.RawListener(conn2, ["ch"], connect_fn=lambda: None, auto_reconnect=False)
+    raw2 = dl.RawListener(conn2, ["ch"], connect_fn=lambda: None, auto_reconnect=False)
     listener2 = _lst.Listener(raw2, decoders={"ch": lambda s: s})
     with pytest.raises(pgd.runtime.WireTransportError, match="connection lost"):
         async for _ in listener2:
@@ -85,7 +88,7 @@ async def test_listener_without_reconnect_raises_on_disconnect_and_cleanly_ends_
 
     # Genuine timeout (not closed) returns None; explicit close() ends async for cleanly
     conn3 = _FakeListenConn([], closed_after_none=False)
-    raw3 = _dl.RawListener(conn3, ["ch"], connect_fn=lambda: None, auto_reconnect=False)
+    raw3 = dl.RawListener(conn3, ["ch"], connect_fn=lambda: None, auto_reconnect=False)
     listener3 = _lst.Listener(raw3, decoders={"ch": lambda s: s})
     assert await listener3.recv(timeout=0.05) is None
     await listener3.close()
@@ -94,6 +97,9 @@ async def test_listener_without_reconnect_raises_on_disconnect_and_cleanly_ends_
 
 
 async def test_listener_auto_reconnect_emits_listen_gap_immediately_before_messages() -> None:
+    from typing import Any
+
+    dl: Any = _dl
     c1 = _FakeListenConn([OSError("server restarted")])
     c2 = _FakeListenConn(
         [_wt.RawNotification(pid=99, channel="board", payload="after")],
@@ -103,7 +109,7 @@ async def test_listener_auto_reconnect_emits_listen_gap_immediately_before_messa
     async def _reconnect() -> _FakeListenConn:
         return c2
 
-    raw = _dl.RawListener(c1, ["board"], connect_fn=_reconnect, auto_reconnect=True)
+    raw = dl.RawListener(c1, ["board"], connect_fn=_reconnect, auto_reconnect=True)
     listener = _lst.Listener(raw, decoders={"board": lambda s: s})
 
     first = await listener.recv(timeout=1.0)
@@ -174,24 +180,27 @@ class _FakeDdlEngine:
 
 
 async def test_drop_partition_ownership_verification_and_crash_recovery() -> None:
+    from typing import Any
+
+    ddl_ops: Any = _ddl_ops
     # Unrelated standalone table without marker is refused
     eng_bad = _FakeDdlEngine([(False, None, None, None)])
     with pytest.raises(pgd.errors.SchemaLintError, match="Refusing to drop"):
-        await _ddl_ops.execute_drop_partition(eng_bad, DoorEvent, "not_a_part")
+        await ddl_ops.execute_drop_partition(eng_bad, DoorEvent, "not_a_part")
 
     # Missing partition raises unless if_exists=True
     eng_missing = _FakeDdlEngine([])
     with pytest.raises(pgd.errors.SchemaLintError, match="does not exist"):
-        await _ddl_ops.execute_drop_partition(eng_missing, DoorEvent, "door_event_2026_01")
-    sql_noop = await _ddl_ops.execute_drop_partition(
+        await ddl_ops.execute_drop_partition(eng_missing, DoorEvent, "door_event_2026_01")
+    sql_noop = await ddl_ops.execute_drop_partition(
         eng_missing, DoorEvent, "door_event_2026_01", if_exists=True
     )
     assert "DROP TABLE IF EXISTS" in sql_noop
 
     # Interrupted drop (already detached with pgdorm marker) skips DETACH and runs DROP TABLE
-    marker = _ddl_ops._drop_part_marker("security", "door_event")
+    marker = ddl_ops._drop_part_marker("security", "door_event")
     eng_detached = _FakeDdlEngine([(False, None, None, marker)])
-    sql_rec = await _ddl_ops.execute_drop_partition(
+    sql_rec = await ddl_ops.execute_drop_partition(
         eng_detached, DoorEvent, "door_event_2026_01", concurrently=True
     )
     assert "DROP TABLE IF EXISTS" in sql_rec
@@ -200,7 +209,7 @@ async def test_drop_partition_ownership_verification_and_crash_recovery() -> Non
 
     # Attached partition stamps comment, detaches, and drops
     eng_attached = _FakeDdlEngine([(True, "security", "door_event", None)])
-    await _ddl_ops.execute_drop_partition(
+    await ddl_ops.execute_drop_partition(
         eng_attached, DoorEvent, "door_event_2026_01", concurrently=True
     )
     assert any("COMMENT ON TABLE" in s and marker in s for s in eng_attached.executed)

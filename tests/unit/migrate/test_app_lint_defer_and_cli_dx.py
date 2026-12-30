@@ -69,6 +69,7 @@ def test_alter_constraint_deferrable_diff_sql_and_replay() -> None:
     assert isinstance(ops[0], pgdm.AlterConstraintDeferrable)
     plan = pgdm.compile_plan(ops, schema="public")
     assert not plan.hazards
+    assert plan.steps[0].sql is not None
     assert "ALTER CONSTRAINT fk__visit__shift_id DEFERRABLE INITIALLY DEFERRED" in plan.steps[0].sql
 
     # Replay updates snapshot cleanly and roundtrips back to NOT DEFERRABLE
@@ -83,6 +84,7 @@ def test_alter_constraint_deferrable_diff_sql_and_replay() -> None:
     assert len(ops_back) == 1
     assert isinstance(ops_back[0], pgdm.AlterConstraintDeferrable)
     plan_back = pgdm.compile_plan(ops_back, schema="public")
+    assert plan_back.steps[0].sql is not None
     assert "ALTER CONSTRAINT fk__visit__shift_id NOT DEFERRABLE" in plan_back.steps[0].sql
 
 
@@ -113,8 +115,10 @@ async def test_cli_dx_upgrade_to_param_new_stub_and_readable_drift(
 async def test_migration_app_upgrade_guards_verify_extract_and_from_tables_roles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from_tables = importlib.import_module("pgdorm.migrate._catalog._from_tables")
-    ver_mod = importlib.import_module("pgdorm.migrate._plan._versioning")
+    from typing import Any
+
+    from_tables: Any = importlib.import_module("pgdorm.migrate._catalog._from_tables")
+    ver_mod: Any = importlib.import_module("pgdorm.migrate._plan._versioning")
     from types import SimpleNamespace
 
     # 1. MigrationApp.upgrade rejects conflicting to= and target_version=

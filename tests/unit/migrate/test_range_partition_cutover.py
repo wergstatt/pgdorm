@@ -241,7 +241,12 @@ def test_range_partition_cutover_and_ops_maint_edge_branches() -> None:
     with pytest.raises(pgdm.MigrationError, match="single RANGE partition key"):
         pgdm.plan_range_partition_cutover(cur, des_multi, table="event", cut_bound=cut_dt)
     with pytest.raises(pgdm.MigrationError, match="cut_bound is required"):
-        pgdm.plan_range_partition_cutover(cur, des, table="event", cut_bound=None)
+        pgdm.plan_range_partition_cutover(
+            cur,
+            des,
+            table="event",
+            cut_bound=None,  # ty: ignore[invalid-argument-type]
+        )
     des_bad_key = pgdm.SchemaSnapshot(
         schema="ops",
         tables={
@@ -335,6 +340,7 @@ def test_range_partition_cutover_and_ops_maint_edge_branches() -> None:
         pgdm.AttachPartition(table="ops.event", partition="p1")
     sync_self = pgdm.SyncIdentitySequence(table="ops.event", column="event_id")
     plan_sync = pgdm.compile_plan((sync_self,), schema="ops")
+    assert plan_sync.steps[0].sql is not None
     assert "pg_get_serial_sequence" in plan_sync.steps[0].sql
     op_base = importlib.import_module("pgdorm.migrate._plan._op_base")
     assert sync_self._requires(

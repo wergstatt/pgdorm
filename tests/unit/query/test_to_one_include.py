@@ -72,7 +72,9 @@ def test_to_one_parent_fk_include_compiles_without_agg_or_group_by() -> None:
     assert "'[]'::json" not in j_single.sql
 
     # Binary hydration produces singular _DormBriefDto (not list)
-    target = _qi.hydration_target(q)
+    from typing import Any
+
+    target: Any = _qi.hydration_target(q)
     cols = (
         _wt.ColumnDesc(name="room_id", type_oid=20, format_code=1),
         _wt.ColumnDesc(name="number", type_oid=25, format_code=1),
@@ -88,7 +90,7 @@ def test_to_one_parent_fk_include_compiles_without_agg_or_group_by() -> None:
 
     # Nullable FK Dormitory.region_id -> Region requires _RegionDto | None and hydrates None
     q_opt = pgd.select(Dormitory).include(pgd.include(Region)).into(_DormWithRegionDto)
-    t_opt = _qi.hydration_target(q_opt)
+    t_opt: Any = _qi.hydration_target(q_opt)
     d_cols = (
         _wt.ColumnDesc(name="dormitory_id", type_oid=20, format_code=1),
         _wt.ColumnDesc(name="name", type_oid=25, format_code=1),
@@ -285,7 +287,9 @@ def test_to_one_include_columns_dto_json_and_ast_edge_branches() -> None:
     assert "::jsonb" in c_json_dist.sql
 
     # 4. _select_joins._is_target_key_unique & _is_to_one_include edge branches
-    sj = importlib.import_module("pgdorm.query._ast._select_joins")
+    from typing import Any
+
+    sj: Any = importlib.import_module("pgdorm.query._ast._select_joins")
     assert sj._is_target_key_unique(Region, ()) is False
     assert sj._is_target_key_unique(Region, ("code",)) is True
     assert sj._is_target_key_unique(Room, ("dormitory_id", "number")) is True

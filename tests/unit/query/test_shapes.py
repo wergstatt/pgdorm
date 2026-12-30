@@ -157,7 +157,7 @@ def test_shape_metadata_inheritance_aliases_and_non_table_rejection() -> None:
         (
             pgd.errors.QueryBuildError,
             r"concrete pg\.Table",
-            lambda: pgd.insert(PerGroup).values([]),
+            lambda: pgd.insert(PerGroup).values([]),  # ty: ignore[no-matching-overload]
         ),
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.update(PerGroup)),  # ty: ignore[invalid-argument-type]
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.delete(PerGroup)),  # ty: ignore[invalid-argument-type]

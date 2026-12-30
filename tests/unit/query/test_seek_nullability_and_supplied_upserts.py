@@ -181,14 +181,12 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
     g_extra = Guest(email="c@savanna.org", first_name="C", last_name="Three", phone="+1")
     r1 = {"email": "a@savanna.org", "first_name": "A", "last_name": "One"}
     r2 = {"email": "b@savanna.org", "first_name": "B", "last_name": "Two"}
-    for match, rows, by_n in (
-        ("heterogeneous supplied sets", [g1, g_extra], False),
-        ("heterogeneous keys", [r1, {**r2, "phone": "1"}], True),
-    ):
-        with pytest.raises(pgd.errors.QueryBuildError, match=match):
-            pgd.insert(Guest).values(rows, by_name=by_n).on_conflict_do_update(
-                Guest.email, by_name=True
-            )
+    with pytest.raises(pgd.errors.QueryBuildError, match="heterogeneous supplied sets"):
+        pgd.insert(Guest).values([g1, g_extra]).on_conflict_do_update(Guest.email, by_name=True)
+    with pytest.raises(pgd.errors.QueryBuildError, match="heterogeneous keys"):
+        pgd.insert(Guest).values([r1, {**r2, "phone": "1"}], by_name=True).on_conflict_do_update(
+            Guest.email, by_name=True
+        )
 
     # Homogeneous mappings and dataclass AttrRows pass cleanly.
     pgd.compile(

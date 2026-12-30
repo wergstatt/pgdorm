@@ -209,5 +209,6 @@ def test_rls_cov_delegate_edge_branches() -> None:
         )
         is None
     )
+    assert note_pol.using_delegate is not None
     bad_del = replace(note_pol.using_delegate, target=Region)
     assert rls_mod._resolve_delegate_expr(DocumentNote, note_pol, bad_del, frozenset()) is None

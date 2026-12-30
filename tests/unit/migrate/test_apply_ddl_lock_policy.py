@@ -173,7 +173,9 @@ async def test_apply_ddl_empty_non_tx_retry_caller_tx_timeout_and_tx_batch_55006
             )
 
     # 4. _tx_batch maps SQLSTATE 55006 (object_in_use) -> MigrationError
-    txb = importlib.import_module("pgdorm.migrate._exec._tx_batch")
+    from typing import Any
+
+    txb: Any = importlib.import_module("pgdorm.migrate._exec._tx_batch")
     err_mod = importlib.import_module("pgdorm.runtime._primitives._errors")
     step = pgdm.compile_plan((pgdm.CreateSchema(schema="analytics"),), schema="analytics").steps[0]
     exc_55006 = pgd.errors.PostgresError(

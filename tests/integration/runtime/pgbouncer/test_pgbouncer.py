@@ -420,14 +420,14 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
         async with dual.listen(ch_raw) as listener:
             await dual.tx.notify(ch_raw, "hello-dual")
             note = await listener.recv(timeout=5.0)
-            assert note is not None
+            assert isinstance(note, pgd.runtime.Notification)
             assert note.payload == "hello-dual"
 
         ch_typed = pgd.Channel(f"dual_typed_{uuid.uuid4().hex[:8]}", _DualNotifyEvent)
         async with dual.listen(ch_typed) as typed_listener:
             await dual.tx.notify(ch_typed, _DualNotifyEvent(code="EV-1"))
             typed_note = await typed_listener.recv(timeout=5.0)
-            assert typed_note is not None
+            assert isinstance(typed_note, pgd.runtime.Notification)
             assert typed_note.payload == _DualNotifyEvent(code="EV-1")
 
         # Direct pool supports ON COMMIT DELETE ROWS staging (blocked on tx pool).

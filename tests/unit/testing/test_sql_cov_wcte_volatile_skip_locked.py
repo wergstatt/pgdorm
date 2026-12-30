@@ -181,18 +181,19 @@ def test_zero_branches_does_not_report_100_pct_and_fails_fail_under() -> None:
 def test_sql_cov_wcte_subquery_merge_safety_and_export_edge_branches() -> None:
     import importlib
     from types import SimpleNamespace
+    from typing import Any
 
     from tests.test_support.dorm import Dormitory, Region
 
-    dml_mod = importlib.import_module("pgdorm.query._compile._coverage_dml")
-    mrg_mod = importlib.import_module("pgdorm.query._compile._coverage_merge")
-    saf_mod = importlib.import_module("pgdorm.query._compile._coverage_safety")
-    set_mod = importlib.import_module("pgdorm.query._compile._coverage_setop_cte")
-    sub_mod = importlib.import_module("pgdorm.query._compile._coverage_subquery")
-    typ_mod = importlib.import_module("pgdorm.query._compile._coverage_types")
-    wcte_mod = importlib.import_module("pgdorm.query._compile._coverage_wcte")
-    codec_mod = importlib.import_module("pgdorm.runtime._sql_cov._payload_codec")
-    w_mod = importlib.import_module("pgdorm.query._compile._writer")
+    dml_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_dml")
+    mrg_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_merge")
+    saf_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_safety")
+    set_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_setop_cte")
+    sub_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_subquery")
+    typ_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_types")
+    wcte_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_wcte")
+    codec_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._payload_codec")
+    w_mod: Any = importlib.import_module("pgdorm.query._compile._writer")
 
     # 1. _coverage_types dedup on note_probe / note_unprobeable
     st = typ_mod.ProbeBuilderState(search_path=None, strict=False, safe_functions=frozenset())
@@ -425,7 +426,7 @@ def test_sql_cov_wcte_subquery_merge_safety_and_export_edge_branches() -> None:
         def __init__(self, stmts: tuple[object, ...] = (), exprs: tuple[object, ...] = ()) -> None:
             self._ch = SimpleNamespace(sources=(), stmts=stmts, exprs=exprs)
 
-        def children(self) -> object:
+        def children(self) -> Any:
             return self._ch
 
     d_bad_s = _DummyExec(stmts=(pgd.select(Region).where(vol == 1),))
@@ -436,8 +437,8 @@ def test_sql_cov_wcte_subquery_merge_safety_and_export_edge_branches() -> None:
     assert saf_mod.check_probe_safety(d_ok) is None
 
     # emit_select_probes directly with query_emitter=None exercises _coverage_select fallback
-    sel_mod = importlib.import_module("pgdorm.query._compile._coverage_select")
-    null_mod = importlib.import_module("pgdorm.query._compile._coverage_nullability")
+    sel_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_select")
+    null_mod: Any = importlib.import_module("pgdorm.query._compile._coverage_nullability")
     direct_parts: list[object] = []
     sel_mod.emit_select_probes(
         pgd.select(Region).where(sub_exists),

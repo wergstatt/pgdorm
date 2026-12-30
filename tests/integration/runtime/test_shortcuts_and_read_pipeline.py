@@ -471,7 +471,7 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
                 p.advisory_xact_lock("dorm:pipe-lock")
                 p.notify(pipe_ch, "ping")
             note = await listener.recv(timeout=2.0)
-            assert note is not None
+            assert isinstance(note, pgd.runtime.Notification)
             assert note.payload == "ping"
 
     # 5. TestDB(pool, schema=...) does not close caller's pool; reset_tables accepts Registry

@@ -122,25 +122,27 @@ async def test_runtime_edge_branches_timing_defer_ddl_rbac_and_row_program(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
+    from collections.abc import AsyncGenerator
     from contextlib import asynccontextmanager
     from dataclasses import dataclass
     from types import SimpleNamespace
+    from typing import Any
 
     from tests.test_support.dorm import DoorEvent, Dormitory, Region, Room
     from tests.test_support.model_schema_fixtures import PartCaLog
 
-    cw = importlib.import_module("pgdorm.runtime._exec._compile_wire")
-    ddl_ops = importlib.import_module("pgdorm.runtime._exec._ddl_ops")
-    pp = importlib.import_module("pgdorm.runtime._exec._probe_pipeline")
-    rbac = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
-    sp = importlib.import_module("pgdorm.runtime._exec._savepoint")
-    dt = importlib.import_module("pgdorm.runtime._primitives._driver_timing")
-    dc = importlib.import_module("pgdorm.runtime._primitives._driver_conn")
-    opt = importlib.import_module("pgdorm.runtime._primitives._options")
-    ptp = importlib.import_module("pgdorm.runtime._primitives._pg_text_parse")
-    rp = importlib.import_module("pgdorm.runtime._primitives._row_program")
-    err_mod = importlib.import_module("pgdorm.runtime._primitives._errors")
-    wire_types = importlib.import_module("pgdorm.runtime._primitives._wire_types")
+    cw: Any = importlib.import_module("pgdorm.runtime._exec._compile_wire")
+    ddl_ops: Any = importlib.import_module("pgdorm.runtime._exec._ddl_ops")
+    pp: Any = importlib.import_module("pgdorm.runtime._exec._probe_pipeline")
+    rbac: Any = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
+    sp: Any = importlib.import_module("pgdorm.runtime._exec._savepoint")
+    dt: Any = importlib.import_module("pgdorm.runtime._primitives._driver_timing")
+    dc: Any = importlib.import_module("pgdorm.runtime._primitives._driver_conn")
+    opt: Any = importlib.import_module("pgdorm.runtime._primitives._options")
+    ptp: Any = importlib.import_module("pgdorm.runtime._primitives._pg_text_parse")
+    rp: Any = importlib.import_module("pgdorm.runtime._primitives._row_program")
+    err_mod: Any = importlib.import_module("pgdorm.runtime._primitives._errors")
+    wire_types: Any = importlib.import_module("pgdorm.runtime._primitives._wire_types")
 
     # 1. make_set_constraints_stmt(()) -> []
     assert cw.make_set_constraints_stmt(()) == []
@@ -178,7 +180,7 @@ async def test_runtime_edge_branches_timing_defer_ddl_rbac_and_row_program(
 
     # 5. _savepoint finally resets retry_tx_ctx when tx_factory raises before yielding
     @asynccontextmanager
-    async def _boom_factory() -> object:
+    async def _boom_factory() -> AsyncGenerator[object]:
         raise RuntimeError("connect failed")
         yield  # pragma: no cover
 

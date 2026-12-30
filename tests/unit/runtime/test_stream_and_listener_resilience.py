@@ -140,8 +140,10 @@ class _StreamPgConn(_dc.PgConnection):
         *,
         on_flush: object = None,
         stmt_offset: int = 0,
+        report_stmt_index: bool = False,
+        per_statement_timing: bool = False,
     ) -> list[Any]:
-        _ = (on_flush, stmt_offset)
+        _ = (on_flush, stmt_offset, report_stmt_index, per_statement_timing)
         self.batches.append([s.sql for s in stmts])
         if self._on_batch is not None:
             return self._on_batch(stmts)
@@ -294,8 +296,10 @@ async def test_raw_listener_reconnect_closes_failed_conn_and_handles_silent_eof(
             *,
             on_flush: object = None,
             stmt_offset: int = 0,
+            report_stmt_index: bool = False,
+            per_statement_timing: bool = False,
         ) -> list[Any]:
-            _ = (stmts, on_flush, stmt_offset)
+            _ = (stmts, on_flush, stmt_offset, report_stmt_index, per_statement_timing)
             if self._fail_listen:
                 raise ConnectionResetError("subscribe failed")
             return []
@@ -322,7 +326,7 @@ async def test_raw_listener_reconnect_closes_failed_conn_and_handles_silent_eof(
     got_gap = await raw_listener.recv()
     assert isinstance(got_gap, pgd.ListenGap)
     got = await raw_listener.recv()
-    assert got is not None
+    assert isinstance(got, _wt.RawNotification)
     assert got.payload == "hi"
     assert got.reconnected is True
     assert bad_new in closed_conns
