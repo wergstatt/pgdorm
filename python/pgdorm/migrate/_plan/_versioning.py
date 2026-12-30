@@ -155,7 +155,10 @@ def op_to_dict(op: object) -> dict[str, object]:
     out: dict[str, object] = {"op_kind": op.op_kind if isinstance(op, HasOpKind) else ""}
     if is_dataclass(op) and not isinstance(op, type):
         for f in fields(op):
-            out[f.name] = _serialize_op_field(getattr(op, f.name))
+            val = getattr(op, f.name)
+            if f.metadata.get("omit_in_dict_if_default") and val == f.default:
+                continue
+            out[f.name] = _serialize_op_field(val)
     return out
 
 

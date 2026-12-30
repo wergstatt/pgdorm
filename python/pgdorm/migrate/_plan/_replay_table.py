@@ -14,6 +14,7 @@ from pgdorm.migrate._plan._ops_col_alter import (
     AlterColumnExpression,
     AlterColumnType,
     DropColumnDefault,
+    DropIdentity,
     DropNotNull,
     SetColumnDefault,
     SetNotNull,
@@ -225,10 +226,30 @@ def _mut_drop_not_null(tbl: TableSnapshot, op: DropNotNull) -> TableSnapshot:
     )
 
 
+def _mut_drop_identity(tbl: TableSnapshot, op: DropIdentity) -> TableSnapshot:
+    return _replace_col(
+        tbl,
+        op.column,
+        op.op_kind,
+        lambda c: replace(c, identity=False),
+    )
+
+
 def _mut_add_pk(tbl: TableSnapshot, op: AddPrimaryKey) -> TableSnapshot:
     pk_set = set(op.columns)
     cols = tuple(replace(c, primary_key=c.name in pk_set) for c in tbl.columns)
-    return replace(tbl, columns=cols, primary_key_columns=op.columns, primary_key_name=op.name)
+    indexes = (
+        tuple(ix for ix in tbl.indexes if ix.name != op.using_index)
+        if op.using_index
+        else tbl.indexes
+    )
+    return replace(
+        tbl,
+        columns=cols,
+        primary_key_columns=op.columns,
+        primary_key_name=op.name,
+        indexes=indexes,
+    )
 
 
 def _mut_add_fk(tbl: TableSnapshot, op: AddForeignKey) -> TableSnapshot:
@@ -394,6 +415,7 @@ _TABLE_MUTATORS: dict[type[PlanOp], Callable[..., TableSnapshot]] = {
     DropColumnDefault: _mut_drop_col_default,
     SetNotNull: _mut_set_not_null,
     DropNotNull: _mut_drop_not_null,
+    DropIdentity: _mut_drop_identity,
     AddPrimaryKey: _mut_add_pk,
     AddForeignKey: _mut_add_fk,
     AddUnique: _mut_add_unique,

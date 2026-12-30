@@ -18,6 +18,7 @@ from pgdorm.migrate._plan._op_base import normalize_migration_ops as normalize_m
 from pgdorm.migrate._plan._ops_col_alter import AlterColumnExpression as AlterColumnExpression
 from pgdorm.migrate._plan._ops_col_alter import AlterColumnType as AlterColumnType
 from pgdorm.migrate._plan._ops_col_alter import DropColumnDefault as DropColumnDefault
+from pgdorm.migrate._plan._ops_col_alter import DropIdentity as DropIdentity
 from pgdorm.migrate._plan._ops_col_alter import DropNotNull as DropNotNull
 from pgdorm.migrate._plan._ops_col_alter import SetColumnDefault as SetColumnDefault
 from pgdorm.migrate._plan._ops_col_alter import SetNotNull as SetNotNull
@@ -51,10 +52,12 @@ from pgdorm.migrate._plan._ops_index import CreateIndex as CreateIndex
 from pgdorm.migrate._plan._ops_index import DropIndex as DropIndex
 from pgdorm.migrate._plan._ops_index import RenameIndex as RenameIndex
 from pgdorm.migrate._plan._ops_maint import AnalyzeTable as AnalyzeTable
+from pgdorm.migrate._plan._ops_maint import AttachPartition as AttachPartition
 from pgdorm.migrate._plan._ops_maint import CreatePartitions as CreatePartitions
 from pgdorm.migrate._plan._ops_maint import ReindexIndex as ReindexIndex
 from pgdorm.migrate._plan._ops_maint import RepackTable as RepackTable
 from pgdorm.migrate._plan._ops_maint import SetComment as SetComment
+from pgdorm.migrate._plan._ops_maint import SyncIdentitySequence as SyncIdentitySequence
 from pgdorm.migrate._plan._ops_policy import CreatePolicy as CreatePolicy
 from pgdorm.migrate._plan._ops_policy import DisableRls as DisableRls
 from pgdorm.migrate._plan._ops_policy import DropPolicy as DropPolicy
@@ -79,6 +82,9 @@ from pgdorm.migrate._plan._ops_table import DropTable as DropTable
 from pgdorm.migrate._plan._ops_table import RenameTable as RenameTable
 from pgdorm.migrate._plan._ops_triggers import SetAppendOnly as SetAppendOnly
 from pgdorm.migrate._plan._order import order_ops_by_dependencies as order_ops_by_dependencies
+from pgdorm.migrate._plan._partition_cutover import (
+    plan_range_partition_cutover as plan_range_partition_cutover,
+)
 from pgdorm.migrate._plan._rebase import RebasedMigration as RebasedMigration
 from pgdorm.migrate._plan._rebase import RebaseResult as RebaseResult
 from pgdorm.migrate._plan._rebase import SquashModelContext as SquashModelContext
@@ -126,6 +132,7 @@ type MigrationOp = (
     | DropColumnDefault
     | SetNotNull
     | DropNotNull
+    | DropIdentity
     | AddPrimaryKey
     | AddForeignKey
     | AddUnique
@@ -143,6 +150,8 @@ type MigrationOp = (
     | ReindexIndex
     | RepackTable
     | CreatePartitions
+    | AttachPartition
+    | SyncIdentitySequence
     | AnalyzeTable
     | SetComment
     | EnableRls

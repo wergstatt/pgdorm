@@ -671,7 +671,7 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
     )
     assert [op.op_kind for op in pgdm.diff_snapshots(desired, added_pol_des)] == ["create_policy"]
 
-    # Repartitioning a table with RLS preserves RLS ops on recreate
+    # Repartitioning via diff_snapshots refuses destructive drop+create; cutover preserves RLS
     part_snap = pgdm.snapshot_from_tables(DoorEvent, schema="ops")
     de_tbl = part_snap.tables["door_event"]
     part_cur = pgdm.SchemaSnapshot(
@@ -689,8 +689,18 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
             )
         },
     )
-    repart_kinds = [op.op_kind for op in pgdm.diff_snapshots(part_cur, part_des)]
-    assert repart_kinds == ["drop_table", "create_table", "enable_rls", "create_policy"]
+    with pytest.raises(pgdm.MigrationError, match="Cannot change partitioning"):
+        pgdm.diff_snapshots(part_cur, part_des)
+    _, cutover_mig = pgdm.plan_range_partition_cutover(
+        part_cur,
+        part_des,
+        table="door_event",
+        cut_bound="2030-01-01T00:00:00+00:00",
+    )
+    cutover_kinds = [op.op_kind for op in cutover_mig.ops]
+    assert "create_table" in cutover_kinds
+    assert "enable_rls" in cutover_kinds
+    assert "create_policy" in cutover_kinds
 
     # detect_drift catches missing recorded role
     missing_role_live = replace(desired, roles=(pgdm.RoleSnapshot(name="app_user"),))

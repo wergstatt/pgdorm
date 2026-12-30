@@ -38,6 +38,7 @@ from pgdorm.query._compile import compile_detach_partition as compile_detach_par
 from pgdorm.query._compile import compile_lock_table_batch as compile_lock_table_batch
 from pgdorm.query._compile import compile_stage_batch as compile_stage_batch
 from pgdorm.query._compile import compile_statement as compile_statement
+from pgdorm.query._compile import compile_sync_identity_sequence as compile_sync_identity_sequence
 from pgdorm.query._compile import compile_type_table_seed as compile_type_table_seed
 from pgdorm.query._compile import (
     ensure_coverage_hooks_registered as ensure_coverage_hooks_registered,

@@ -626,13 +626,13 @@ def test_temporal_check_sig_repartition_and_explicit_schema_compilation() -> Non
             ),
         },
     )
-    ops_mix = pgdm.diff_snapshots(s_cur, s_des)
-    assert next(
-        i for i, o in enumerate(ops_mix) if isinstance(o, pgdm.DropTable) and o.table == "ev"
-    ) < next(
-        i for i, o in enumerate(ops_mix) if isinstance(o, pgdm.CreateTable) and o.table.name == "ev"
-    )
-    assert pgdm.detect_potential_renames(s_cur, s_des) == ()
+    with pytest.raises(pgdm.MigrationError, match="Cannot change partitioning"):
+        pgdm.diff_snapshots(s_cur, s_des)
+
+    s_des_no_repart = replace(s_des, tables={**s_des.tables, "ev": ev_tbl})
+    ops_mix = pgdm.diff_snapshots(s_cur, s_des_no_repart)
+    assert any(isinstance(o, pgdm.CreateTable) and o.table.name == "node" for o in ops_mix)
+    assert pgdm.detect_potential_renames(s_cur, s_des_no_repart) == ()
 
     # Explicit vs default table schema resolution in compile_plan
     explicit_tbl = pgdm.TableSnapshot(

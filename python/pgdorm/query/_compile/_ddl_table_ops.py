@@ -131,6 +131,11 @@ class TableOpsDdlMixin:
         return cls._alter(schema, table, f"ALTER COLUMN {quote_ident(column)} DROP NOT NULL")
 
     @classmethod
+    def drop_identity(cls, schema: _S, table: str, column: str, *, if_exists: bool = False) -> Self:
+        ie = " IF EXISTS" if if_exists else ""
+        return cls._alter(schema, table, f"ALTER COLUMN {quote_ident(column)} DROP IDENTITY{ie}")
+
+    @classmethod
     def add_primary_key(
         cls,
         schema: _S,
@@ -139,11 +144,15 @@ class TableOpsDdlMixin:
         columns: Sequence[str],
         *,
         without_overlaps: bool = False,
+        using_index: _S = None,
     ) -> Self:
+        c_prefix = format_constraint_prefix(name)
+        if using_index:
+            return cls._alter(
+                schema, table, f"ADD {c_prefix}PRIMARY KEY USING INDEX {quote_ident(using_index)}"
+            )
         cols = format_period_cols(columns, without_overlaps=without_overlaps)
-        return cls._alter(
-            schema, table, f"ADD {format_constraint_prefix(name)}PRIMARY KEY ({cols})"
-        )
+        return cls._alter(schema, table, f"ADD {c_prefix}PRIMARY KEY ({cols})")
 
     @classmethod
     def add_unique(

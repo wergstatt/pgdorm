@@ -35,18 +35,33 @@ from pgdorm.query._internal import CompiledDdl, FkAddTarget, FkDdlOptions
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AddPrimaryKey(_TableOp):
-    """Add a PRIMARY KEY constraint to an existing table."""
+    """Add a PRIMARY KEY constraint to an existing table (optionally USING INDEX)."""
 
     op_kind: ClassVar[str] = "add_primary_key"
     name: str
     columns: tuple[str, ...]
+    using_index: str | None = field(
+        default=None, metadata={"omit_default": True, "omit_in_dict_if_default": True}
+    )
 
-    def __init__(self, *, table: TableRef, name: str, columns: Sequence[ColRef]) -> None:
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        name: str,
+        columns: Sequence[ColRef],
+        using_index: str | None = None,
+    ) -> None:
         tbl = resolve_table_ref(table)
         cols = tuple(resolve_col_ref(c, table_ref=tbl) for c in columns)
         if not cols:
             raise ValueError("AddPrimaryKey requires at least one column")
-        set_fields(self, table=tbl, name=name, columns=cols)
+        clean_idx: str | None = None
+        if using_index is not None:
+            clean_idx = using_index.strip()
+            if not clean_idx:
+                raise ValueError("using_index must be a non-empty index name")
+        set_fields(self, table=tbl, name=name, columns=cols, using_index=clean_idx)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
         return check_ident_length(self.name, table=self.table)
@@ -60,19 +75,22 @@ class AddPrimaryKey(_TableOp):
         )
 
     def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
-        return frozenset(
-            {
-                dep("table", ctx.schema, ctx.table),
-                dep("pk", ctx.schema, ctx.table, state=DependencyState.ABSENT),
-                dep("constraint", ctx.schema, ctx.table, self.name, DependencyState.ABSENT),
-                *(dep("col", ctx.schema, ctx.table, c) for c in self.columns),
-                *(dep("col_type", ctx.schema, ctx.table, c) for c in self.columns),
-            }
-        )
+        reqs = {
+            dep("table", ctx.schema, ctx.table),
+            dep("pk", ctx.schema, ctx.table, state=DependencyState.ABSENT),
+            dep("constraint", ctx.schema, ctx.table, self.name, DependencyState.ABSENT),
+            *(dep("col", ctx.schema, ctx.table, c) for c in self.columns),
+            *(dep("col_type", ctx.schema, ctx.table, c) for c in self.columns),
+        }
+        if self.using_index is not None:
+            reqs.add(dep("index", ctx.schema, ctx.table, self.using_index))
+        return frozenset(reqs)
 
     def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         yield ctx.step(
-            CompiledDdl.add_primary_key(ctx.schema, ctx.table, self.name, self.columns),
+            CompiledDdl.add_primary_key(
+                ctx.schema, ctx.table, self.name, self.columns, using_index=self.using_index
+            ),
             f"Add primary key {self.name} on {ctx.table}",
             hazard_level=HazardLevel.LOCK_SENSITIVE,
             retry_on_lock_timeout=not ctx.is_new_table,

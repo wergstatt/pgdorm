@@ -50,6 +50,7 @@ from pgdorm.query._compile._sql_fmt import (
     QualIdent,
     Sql,
     SqlJoin,
+    SqlLit,
     render_sql_template,
 )
 
@@ -631,4 +632,24 @@ def compile_constraint_precheck(
         sql = _fk_precheck_sql(target, columns, ref_schema, ref_table, ref_columns)
     else:
         raise QueryBuildError(f"Unsupported constraint precheck kind: {kind!r}")
+    return CompiledQuery(sql=sql, params=(), op_tag="select", cacheable=False)
+
+
+def compile_sync_identity_sequence(
+    schema: str | None,
+    table: str,
+    column: str,
+    *,
+    source_schema: str | None = None,
+    source_table: str | None = None,
+) -> CompiledQuery:
+    """Compile a `setval(pg_get_serial_sequence(...), MAX(col) + 1, false)` query."""
+    src_sch = schema if source_schema is None else source_schema
+    src_tbl = table if source_table is None else source_table
+    seq_target = qual_ident(schema, table)
+    src_ref = QualIdent(src_sch, src_tbl)
+    sql = render_sql_template(
+        t"SELECT setval(pg_get_serial_sequence({SqlLit(seq_target)}, {SqlLit(column)}), "
+        t"GREATEST(COALESCE((SELECT MAX({Ident(column)}) FROM {src_ref}), 0) + 1, 1), false)"
+    )
     return CompiledQuery(sql=sql, params=(), op_tag="select", cacheable=False)

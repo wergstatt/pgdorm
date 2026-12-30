@@ -20,9 +20,11 @@ from pgdorm.migrate._plan._ops_data import RunPython
 from pgdorm.migrate._plan._ops_ext_coll import CreateCollation, CreateExtension, DropCollation
 from pgdorm.migrate._plan._ops_maint import (
     AnalyzeTable,
+    AttachPartition,
     CreatePartitions,
     ReindexIndex,
     RepackTable,
+    SyncIdentitySequence,
 )
 from pgdorm.migrate._plan._ops_rbac import (
     AlterDefaultPrivileges,
@@ -68,6 +70,7 @@ _NOOP_REPLAY_OPS: frozenset[type[PlanOp]] = frozenset(
         ReindexIndex,
         RepackTable,
         RunPython,
+        SyncIdentitySequence,
     }
 )
 
@@ -77,6 +80,7 @@ class _ReplayState:
         self.schema = schema
         self.schemas: list[str] = list(base.schemas) if base else [schema]
         self.tables: dict[tuple[str, str], TableSnapshot] = {}
+        self.attached_partitions: set[tuple[str, str]] = set()
         if base is not None:
             for key, tbl in base.tables.items():
                 sch = tbl.schema or (key.split(".", 1)[0] if "." in key else base.schema)
@@ -114,6 +118,19 @@ class _ReplayState:
 
     def _apply_create_extension(self, op: CreateExtension) -> None:
         self.extensions.add(op.name)
+
+    def _apply_attach_partition(self, op: AttachPartition) -> None:
+        parent_sch, _ = resolve_op_target(op.table, self.schema, explicit_schema=op.schema)
+        part_sch = op.part_schema or parent_sch
+        key = (part_sch, op.partition)
+        self.tables.pop(key, None)
+        self.attached_partitions.add(key)
+        for gk in [
+            gk
+            for gk in self.grants
+            if gk[1] is GrantTargetKind.TABLE and gk[2] == part_sch and gk[3] == op.partition
+        ]:
+            self.grants.pop(gk, None)
 
     def _apply_create_table(self, op: CreateTable) -> None:
         sch = op.table.schema or self.schema
@@ -274,6 +291,17 @@ class _ReplayState:
         else:
             cur.update(expanded)
 
+    def _is_attached_partition(
+        self, key: tuple[str, str], tbl_ref: str, exp_sch: str | None
+    ) -> bool:
+        if key in self.attached_partitions:
+            return True
+        return (
+            exp_sch is None
+            and "." not in tbl_ref
+            and any(k[1] == key[1] for k in self.attached_partitions)
+        )
+
     def _apply_table_op(self, op: PlanOp) -> None:
         assert isinstance(op, HasTableAttr)
         tbl_ref = str(op.table)
@@ -283,7 +311,10 @@ class _ReplayState:
         key = self._find_key(tbl_ref, exp_sch)
         tbl = self.tables.get(key)
         if tbl is None:
-            if op.op_kind in ("drop_index", "drop_policy"):
+            if op.op_kind in ("drop_index", "drop_policy") or (
+                op.op_kind == "drop_constraint"
+                and self._is_attached_partition(key, tbl_ref, exp_sch)
+            ):
                 return
             raise MigrationError(f"Cannot replay {op.op_kind}: unknown table '{op.table}'")
         self.tables[key] = _mutate_table(tbl, op)
@@ -341,6 +372,7 @@ _STATE_APPLIERS: dict[type[PlanOp], Callable[..., None]] = {
     CreateSchema: _ReplayState._apply_create_schema,
     DropSchema: _ReplayState._apply_drop_schema,
     CreateExtension: _ReplayState._apply_create_extension,
+    AttachPartition: _ReplayState._apply_attach_partition,
     CreateTable: _ReplayState._apply_create_table,
     DropTable: _ReplayState._apply_drop_table,
     RenameTable: _ReplayState._apply_rename_table,

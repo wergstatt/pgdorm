@@ -158,6 +158,7 @@ def _build_all_op_cases() -> list[tuple[str, pgdm.MigrationOp]]:
         ),
         ("set_not_null", pgdm.SetNotNull(table="app.item", column="qty", constraint_name="nn_q")),
         ("drop_not_null", pgdm.DropNotNull(table="app.item", column="code")),
+        ("drop_identity", pgdm.DropIdentity(table="app.item", column="id", if_exists=True)),
         (
             "set_column_default",
             pgdm.SetColumnDefault(table="app.item", column="qty", default_sql="1"),
@@ -174,7 +175,16 @@ def _build_all_op_cases() -> list[tuple[str, pgdm.MigrationOp]]:
             ),
         ),
         ("add_foreign_key", pgdm.AddForeignKey(table="app.item", fk=fk)),
-        ("add_primary_key", pgdm.AddPrimaryKey(table="app.item", name="pk_item", columns=("id",))),
+        (
+            "add_primary_key",
+            pgdm.AddPrimaryKey(table="app.item", name="pk_item", columns=("id",)),
+        ),
+        (
+            "add_primary_key_using",
+            pgdm.AddPrimaryKey(
+                table="app.item", name="pk_item", columns=("id",), using_index="ix_pk"
+            ),
+        ),
         ("add_unique", pgdm.AddUnique(table="app.item", unique=uq)),
         ("add_unique_using", pgdm.AddUnique(table="app.item", unique=uq, using_index="ix_u")),
         ("add_check", pgdm.AddCheck(table="app.item", check=ck)),
@@ -309,6 +319,20 @@ def _build_all_op_cases() -> list[tuple[str, pgdm.MigrationOp]]:
                 ),
             ),
         ),
+        (
+            "attach_partition",
+            pgdm.AttachPartition(
+                table="app.item",
+                partition="item_legacy",
+                for_values="FROM (MINVALUE) TO (1000)",
+            ),
+        ),
+        (
+            "sync_identity_sequence",
+            pgdm.SyncIdentitySequence(
+                table="app.item", column="id", source_table="app.item_legacy"
+            ),
+        ),
         ("set_append_only_enable", pgdm.SetAppendOnly(table="app.item", enabled=True)),
         ("set_append_only_disable", pgdm.SetAppendOnly(table="app.item", enabled=False)),
         (
@@ -430,11 +454,13 @@ _GOLDEN_DIGESTS: dict[str, str] = {
     "alter_column_type": "97ccce52c79c9571",
     "set_not_null": "d069d80aade9a478",
     "drop_not_null": "65ce9e9880318e28",
+    "drop_identity": "751b1b54272a7208",
     "set_column_default": "ed576ac873197b02",
     "drop_column_default": "cf1b435249013488",
     "alter_column_expression": "7d3c5f07ea10b205",
     "add_foreign_key": "475a0c43680ff21c",
     "add_primary_key": "6a577b289b8ff87f",
+    "add_primary_key_using": "7f8c0fbc2bfbeb33",
     "add_unique": "6d9a2c96e20840d0",
     "add_unique_using": "13c2ef1a98c04bda",
     "add_check": "ca738a1afeb25279",
@@ -478,6 +504,8 @@ _GOLDEN_DIGESTS: dict[str, str] = {
     "set_comment_table": "03b7dbfdb960f639",
     "set_comment_col": "f59e130401b61a59",
     "create_partitions": "495e868f3a2316ec",
+    "attach_partition": "b59dd8a2a36d363c",
+    "sync_identity_sequence": "8029f070b71dda9a",
     "set_append_only_enable": "4a33fd42fe8a9cee",
     "set_append_only_disable": "9b8687b8e28d9b78",
     "run_python": "2bafe030a55cd424",

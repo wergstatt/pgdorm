@@ -94,12 +94,6 @@ def test_table_snapshot_field_reflection_invariant() -> None:
         "indexes": lambda t: replace(
             t, indexes=(pgdm.IndexSnapshot(name="ix_note", columns=("note",)),)
         ),
-        "partition_by": lambda t: replace(
-            t,
-            partition_by=pgdm.PartitionSnapshot(
-                strategy=PartitionStrategy.RANGE, columns=("item_id",)
-            ),
-        ),
         "type_seeds": lambda t: replace(t, type_seeds=(("1", "one"), ("2", "two"))),
         "comment": lambda t: replace(t, comment="updated"),
         "rls_enabled": lambda t: replace(t, rls_enabled=True),
@@ -112,6 +106,12 @@ def test_table_snapshot_field_reflection_invariant() -> None:
     }
     error_mutations: dict[str, Callable[[pgdm.TableSnapshot], pgdm.TableSnapshot]] = {
         "unlogged": lambda t: replace(t, unlogged=True),
+        "partition_by": lambda t: replace(
+            t,
+            partition_by=pgdm.PartitionSnapshot(
+                strategy=PartitionStrategy.RANGE, columns=("item_id",)
+            ),
+        ),
     }
     all_fields = {f.name for f in fields(pgdm.TableSnapshot)}
     assert all_fields == allowlist | set(diff_mutations) | set(error_mutations)

@@ -208,7 +208,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
         ),
     ]
 
-    # 2. Recreated table (partition_by changed) re-emits table and column comments after CreateTable
+    # 2. Changing partition_by on an existing table refuses destructive drop+create
     part_cur = pgdm.snapshot_from_tables(DoorEvent, schema="ops")
     door = part_cur.tables["door_event"]
     door_recreated = replace(
@@ -220,20 +220,28 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
             for c in door.columns
         ),
     )
-    recreate_ops = pgdm.diff_snapshots(
-        part_cur, replace(part_cur, tables={"door_event": door_recreated})
+    with pytest.raises(pgdm.MigrationError, match="Cannot change partitioning"):
+        pgdm.diff_snapshots(part_cur, replace(part_cur, tables={"door_event": door_recreated}))
+
+    # Newly created table emits table and column comments after CreateTable
+    door_sch = door.schema or "ops"
+    empty_ops = pgdm.SchemaSnapshot(schema=door_sch, schemas=(door_sch,), tables={})
+    new_ops = pgdm.diff_snapshots(
+        empty_ops,
+        pgdm.SchemaSnapshot(
+            schema=door_sch, schemas=(door_sch,), tables={"door_event": door_recreated}
+        ),
     )
-    assert [op.op_kind for op in recreate_ops[:4]] == [
-        "drop_table",
+    assert [op.op_kind for op in new_ops[:3]] == [
         "create_table",
         "set_comment",
         "set_comment",
     ]
-    assert recreate_ops[2] == SetComment(
-        table="door_event", comment="Unpartitioned door audit log."
+    assert new_ops[1] == SetComment(
+        table=f"{door_sch}.door_event", comment="Unpartitioned door audit log."
     )
-    assert recreate_ops[3] == SetComment(
-        table="door_event", column="scanned_at", comment="Event timestamp."
+    assert new_ops[2] == SetComment(
+        table=f"{door_sch}.door_event", column="scanned_at", comment="Event timestamp."
     )
 
     # 3. Newly added regular + generated columns (with and without comments)

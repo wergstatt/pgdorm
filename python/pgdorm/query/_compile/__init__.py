@@ -45,6 +45,9 @@ from pgdorm.query._compile._helpers import compile_create_partition as compile_c
 from pgdorm.query._compile._helpers import compile_detach_partition as compile_detach_partition
 from pgdorm.query._compile._helpers import compile_lock_table_batch as compile_lock_table_batch
 from pgdorm.query._compile._helpers import compile_stage_batch as compile_stage_batch
+from pgdorm.query._compile._helpers import (
+    compile_sync_identity_sequence as compile_sync_identity_sequence,
+)
 from pgdorm.query._compile._helpers import compile_type_table_seed as compile_type_table_seed
 from pgdorm.query._compile._helpers import prepare_copy_in as prepare_copy_in
 from pgdorm.query._compile._helpers import resolve_partition_target as resolve_partition_target

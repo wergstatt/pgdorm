@@ -117,6 +117,32 @@ class DropNotNull(_ColumnOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class DropIdentity(_ColumnOp):
+    """Remove `GENERATED ... AS IDENTITY` from a column."""
+
+    op_kind: ClassVar[str] = "drop_identity"
+    if_exists: bool = False
+
+    def __init__(self, *, table: TableRef, column: ColRef, if_exists: bool = False) -> None:
+        tbl = resolve_table_ref(table)
+        set_fields(
+            self,
+            table=tbl,
+            column=resolve_col_ref(column, table_ref=tbl),
+            if_exists=if_exists,
+        )
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.drop_identity(ctx.schema, ctx.table, self.column, if_exists=self.if_exists),
+            f"Drop identity on {ctx.table}.{self.column}",
+            hazard_level=HazardLevel.LOCK_SENSITIVE,
+            retry_on_lock_timeout=not ctx.is_new_table,
+            idempotent_if_exists=self.if_exists,
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AlterColumnType(_ColumnOp):
     """Change a column's PostgreSQL data type."""
 

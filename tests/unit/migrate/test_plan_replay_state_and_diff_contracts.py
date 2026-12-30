@@ -12,7 +12,7 @@ from pgdorm.enums import (
     PolicyCmd,
     Privilege,
 )
-from pgdorm.migrate.enums import ConstraintKind, GrantTargetKind
+from pgdorm.migrate.enums import GrantTargetKind
 from tests.test_support.plan_builders import DEST, SENS, base_tbl, col, hz_tuples, replay_ops
 
 pytestmark = pytest.mark.unit
@@ -86,34 +86,24 @@ def test_partition_rebuild_preserves_type_seeds_and_drops_readds_sibling_fks() -
     des = pgdm.SchemaSnapshot(
         schema="core", tables={"status_type": parent_des, "child": child_des, "other": other_tbl}
     )
-    ops = pgdm.diff_snapshots(cur, des)
+    with pytest.raises(pgdm.MigrationError, match="Cannot change partitioning"):
+        pgdm.diff_snapshots(cur, des)
 
-    def _idx(pred: object) -> int:
-        assert callable(pred)
-        return next(i for i, op in enumerate(ops) if pred(op))
-
-    drop_fk_i = _idx(
-        lambda op: (
-            isinstance(op, pgdm.DropConstraint)
-            and op.name == "fk_child_status"
-            and op.constraint_kind is ConstraintKind.FK
-        )
+    # New partitioned TypeTable emits CreateTable + SyncTypeTable, and sibling FK diffs cleanly
+    cur_new = pgdm.SchemaSnapshot(schema="core", tables={"child": child_cur, "other": other_tbl})
+    ops = pgdm.diff_snapshots(cur_new, des)
+    create_tbl_i = next(
+        i
+        for i, op in enumerate(ops)
+        if isinstance(op, pgdm.CreateTable) and op.table.name == "status_type"
     )
-    drop_tbl_i = _idx(lambda op: isinstance(op, pgdm.DropTable) and op.table == "status_type")
-    create_tbl_i = _idx(
-        lambda op: isinstance(op, pgdm.CreateTable) and op.table.name == "status_type"
+    sync_i = next(
+        i
+        for i, op in enumerate(ops)
+        if isinstance(op, pgdm.SyncTypeTable)
+        and op.table == "status_type"
+        and op.seeds == (("1", "open"), ("2", "closed"))
     )
-    sync_i = _idx(
-        lambda op: (
-            isinstance(op, pgdm.SyncTypeTable)
-            and op.table == "status_type"
-            and op.seeds == (("1", "open"), ("2", "closed"))
-        )
-    )
-    add_fk_i = _idx(
-        lambda op: isinstance(op, pgdm.AddForeignKey) and op.fk.name == "fk_child_status"
-    )
-    assert drop_fk_i < drop_tbl_i < create_tbl_i < add_fk_i
     assert create_tbl_i < sync_i
     assert (
         sum(

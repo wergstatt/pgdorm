@@ -213,6 +213,8 @@ def render_python_migration(
         lines.append(f"    before_snapshot_hash={_quote_str(plan.before_snapshot_hash)},")
     if plan.after_snapshot_hash is not None:
         lines.append(f"    after_snapshot_hash={_quote_str(plan.after_snapshot_hash)},")
+    if plan.atomic:
+        lines.append("    atomic=True,")
     lines.append(")")
     lines.append("")
     return "\n".join(lines)

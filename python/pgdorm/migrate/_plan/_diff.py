@@ -1,6 +1,7 @@
 """Schema-level diffing, drift detection, and column rename hint helpers."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
@@ -37,9 +38,7 @@ from pgdorm.migrate._plan._ops_col_alter import (
     SetNotNull,
 )
 from pgdorm.migrate._plan._ops_columns import AddColumn, DropColumn
-from pgdorm.migrate._plan._ops_constraints import AddForeignKey
 from pgdorm.migrate._plan._ops_constraints_misc import (
-    DropConstraint,
     RenameConstraint,
     ValidateConstraint,
 )
@@ -64,7 +63,6 @@ from pgdorm.migrate._plan._ops_table import (
 )
 from pgdorm.migrate._plan._ops_triggers import SetAppendOnly
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
-from pgdorm.migrate.enums import ConstraintKind
 
 
 def _tbl_ref(tbl: TableSnapshot, default_schema: str, *, multi_schema: bool) -> str:
@@ -393,56 +391,6 @@ def _diff_schemas_and_extensions(
     return ops
 
 
-def _rebind_table_fks(
-    ops: list[PlanOp],
-    cur_tbl: TableSnapshot,
-    des_tbl: TableSnapshot,
-    rebuilt_keys: set[tuple[str, str]],
-    existing_drops: set[tuple[str, str]],
-    existing_adds: set[tuple[str, str]],
-    *,
-    default_schema: str,
-    multi_schema: bool,
-) -> None:
-    tref = _tbl_ref(des_tbl, default_schema, multi_schema=multi_schema)
-    des_fks = {fk.name: fk for fk in des_tbl.foreign_keys}
-    for fk in cur_tbl.foreign_keys:
-        if (fk.ref_schema or default_schema, fk.ref_table) not in rebuilt_keys:
-            continue
-        if (tref, fk.name) not in existing_drops:
-            ops.append(DropConstraint(table=tref, name=fk.name, constraint_kind=ConstraintKind.FK))
-        if fk.name in des_fks and (tref, fk.name) not in existing_adds:
-            ops.append(AddForeignKey(table=tref, fk=des_fks[fk.name]))
-
-
-def _rebind_fks_for_rebuilt_tables(
-    ops: list[PlanOp],
-    cur_map: dict[tuple[str, str], TableSnapshot],
-    des_map: dict[tuple[str, str], TableSnapshot],
-    rebuilt_keys: set[tuple[str, str]],
-    *,
-    default_schema: str,
-    multi_schema: bool,
-) -> None:
-    if not rebuilt_keys:
-        return
-    existing_drops = {(o.table, o.name) for o in ops if isinstance(o, DropConstraint)}
-    existing_adds = {(o.table, o.fk.name) for o in ops if isinstance(o, AddForeignKey)}
-    for key, cur_tbl in sorted(cur_map.items()):
-        if key in rebuilt_keys or key not in des_map:
-            continue
-        _rebind_table_fks(
-            ops,
-            cur_tbl,
-            des_map[key],
-            rebuilt_keys,
-            existing_drops,
-            existing_adds,
-            default_schema=default_schema,
-            multi_schema=multi_schema,
-        )
-
-
 def _diff_tables(
     cur_map: dict[tuple[str, str], TableSnapshot],
     des_map: dict[tuple[str, str], TableSnapshot],
@@ -453,23 +401,22 @@ def _diff_tables(
     all_exts: tuple[str, ...],
 ) -> list[PlanOp]:
     ops: list[PlanOp] = []
-    rebuilt_keys: set[tuple[str, str]] = set()
     for key, des_tbl in sorted(des_map.items()):
         cur_tbl = cur_map.get(key)
         if cur_tbl is None:
             ops.extend(_ops_for_new_table(des_tbl, default_schema, multi_schema=multi_schema))
         elif cur_tbl.partition_by != des_tbl.partition_by:
-            rebuilt_keys.add(key)
             tref = (
                 f"{des_tbl.schema}.{des_tbl.name}"
                 if multi_schema and des_tbl.schema
                 else des_tbl.name
             )
-            ops.append(DropTable(table=tref))
-            ops.extend(
-                _ops_for_new_table(
-                    des_tbl, default_schema, multi_schema=multi_schema, comment_table=tref
-                )
+            raise MigrationError(
+                f"Cannot change partitioning on existing table '{tref}' via automatic diff "
+                f"({cur_tbl.partition_by} -> {des_tbl.partition_by}): dropping and recreating "
+                "would permanently delete all rows (even with allow_destructive=True). "
+                "Use pgdm.plan_range_partition_cutover(...) for zero-copy RANGE partitioning "
+                "(see docs/migrations/cookbook.md) or write explicit migration ops."
             )
         else:
             ops.extend(
@@ -482,14 +429,6 @@ def _diff_tables(
                     extensions=all_exts,
                 )
             )
-    _rebind_fks_for_rebuilt_tables(
-        ops,
-        cur_map,
-        des_map,
-        rebuilt_keys,
-        default_schema=default_schema,
-        multi_schema=multi_schema,
-    )
     for key, cur_tbl in sorted(cur_map.items()):
         if key not in des_map:
             ops.append(
@@ -644,6 +583,40 @@ def _op_to_drift_item(
     return DriftItem(kind=op.op_kind, table=tbl_label, detail=detail, schema=op_sch)
 
 
+def _align_partition_drift(
+    recorded: SchemaSnapshot,
+    live: SchemaSnapshot,
+    ambiguous_names: set[str],
+) -> tuple[SchemaSnapshot, list[DriftItem]]:
+    rec_map = _table_key_map(recorded)
+    live_map = _table_key_map(live)
+    drift: list[DriftItem] = []
+    aligned_tables = dict(live.tables)
+    changed = False
+    for key, rec_tbl in sorted(rec_map.items()):
+        live_tbl = live_map.get(key)
+        if live_tbl is None or rec_tbl.partition_by == live_tbl.partition_by:
+            continue
+        sch, tname = key
+        lbl = f"{sch}.{tname}" if tname in ambiguous_names else tname
+        drift.append(
+            DriftItem(
+                kind="partition_by_mismatch",
+                table=lbl,
+                detail=(
+                    f"Partitioning mismatch on '{lbl}': "
+                    f"expected {rec_tbl.partition_by}, live {live_tbl.partition_by}"
+                ),
+                schema=sch,
+            )
+        )
+        for tk, tv in list(aligned_tables.items()):
+            if (tv.schema or live.schema, tv.name) == key:
+                aligned_tables[tk] = replace(tv, partition_by=rec_tbl.partition_by)
+                changed = True
+    return (replace(live, tables=aligned_tables) if changed else live), drift
+
+
 def detect_drift(
     recorded: SchemaSnapshot,
     live: SchemaSnapshot,
@@ -652,11 +625,12 @@ def detect_drift(
 ) -> DriftReport:
     """Compare a recorded/desired snapshot against a live introspected snapshot."""
     eff_recorded = canonical_recorded if canonical_recorded is not None else recorded
-    ops = diff_snapshots(eff_recorded, live)
-    invalid_set = set(live.invalid_indexes)
     ambiguous_names = _ambiguous_table_names(recorded, live)
+    aligned_live, part_drift = _align_partition_drift(eff_recorded, live, ambiguous_names)
+    ops = diff_snapshots(eff_recorded, aligned_live)
+    invalid_set = set(live.invalid_indexes)
     recorded_roles = {r.name for r in eff_recorded.roles}
-    items = _missing_baseline_drift_items(recorded, live, ambiguous_names)
+    items = [*_missing_baseline_drift_items(recorded, live, ambiguous_names), *part_drift]
     for op in ops:
         item = _op_to_drift_item(op, invalid_set, ambiguous_names, recorded_roles)
         if item is not None:

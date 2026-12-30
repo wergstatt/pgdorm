@@ -4,7 +4,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
+from pgdorm.migrate._catalog import MigrationHazard, MigrationStep, QueryAction
 from pgdorm.migrate._plan._op_base import (
     ColRef,
     OpContext,
@@ -22,7 +22,7 @@ from pgdorm.migrate._plan._op_base import (
 )
 from pgdorm.migrate.enums import HazardLevel, LockMode, PartitionStrategy
 from pgdorm.model import PartitionBounds, TableInfo
-from pgdorm.query._internal import CompiledDdl
+from pgdorm.query._internal import CompiledDdl, compile_sync_identity_sequence
 
 type PartitionEntry = PartitionSpec | tuple[str, str | PartitionBounds]
 
@@ -213,6 +213,154 @@ class CreatePartitions(_TableOp):
                 retry_on_lock_timeout=not ctx.is_new_table,
                 idempotent_if_exists=self.if_not_exists,
             )
+
+
+def _validate_opt_schema(value: str | None, label: str) -> None:
+    if value is not None and (not value.strip() or "\x00" in value):
+        raise ValueError(f"AttachPartition requires a non-empty {label} name")
+
+
+def _resolve_attach_bounds(
+    for_values: str | None, bounds: PartitionBounds | None, *, is_default: bool
+) -> tuple[str | None, bool]:
+    if bounds is not None:
+        if for_values is not None or is_default:
+            raise ValueError("Pass either `bounds=` or `for_values=`/`is_default=`, not both")
+        if bounds.kind == "default":
+            return None, True
+        return bounds.values_sql, False
+    if is_default and for_values is not None:
+        raise ValueError("AttachPartition cannot specify both is_default=True and for_values")
+    if not is_default and not (for_values and for_values.strip()):
+        raise ValueError(
+            "AttachPartition requires either `for_values=`, `bounds=`, or `is_default=True`"
+        )
+    return for_values, is_default
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class AttachPartition(_TableOp):
+    """Attach a standalone table as a child partition (`ALTER TABLE ... ATTACH PARTITION`)."""
+
+    op_kind: ClassVar[str] = "attach_partition"
+    partition: str
+    for_values: str | None = field(default=None, metadata={"omit_default": True})
+    is_default: bool = field(default=False, metadata={"omit_default": True})
+    schema: str | None = field(default=None, metadata={"omit_default": True})
+    part_schema: str | None = field(default=None, metadata={"omit_default": True})
+
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        partition: TableRef,
+        for_values: str | None = None,
+        bounds: PartitionBounds | None = None,
+        is_default: bool = False,
+        schema: str | None = None,
+        part_schema: str | None = None,
+    ) -> None:
+        eff_values, eff_default = _resolve_attach_bounds(for_values, bounds, is_default=is_default)
+        _validate_opt_schema(schema, "schema")
+        _validate_opt_schema(part_schema, "part_schema")
+        part_ref = resolve_table_ref(partition)
+        if "." in part_ref and part_schema is None:
+            part_schema, part_ref = part_ref.split(".", 1)
+        set_fields(
+            self,
+            table=resolve_table_ref(table),
+            partition=part_ref,
+            for_values=eff_values,
+            is_default=eff_default,
+            schema=schema,
+            part_schema=part_schema,
+        )
+
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        p_sch = self.part_schema or ctx.schema
+        return frozenset({dep("table", ctx.schema, ctx.table), dep("table", p_sch, self.partition)})
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        ddl = CompiledDdl.attach_partition(
+            ctx.schema,
+            ctx.table,
+            self.partition,
+            for_values=self.for_values,
+            is_default=self.is_default,
+            part_schema=self.part_schema,
+        )
+        yield ctx.step(
+            ddl,
+            f"Attach partition {self.partition} to {ctx.table}",
+            lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
+            retry_on_lock_timeout=not ctx.is_new_table,
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class SyncIdentitySequence(_TableOp):
+    """Advance a table's identity sequence past `MAX(column)` of a source table."""
+
+    op_kind: ClassVar[str] = "sync_identity_sequence"
+    column: str
+    source_table: str | None = field(default=None, metadata={"omit_default": True})
+    schema: str | None = field(default=None, metadata={"omit_default": True})
+
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        column: ColRef,
+        source_table: TableRef | None = None,
+        schema: str | None = None,
+    ) -> None:
+        tbl = resolve_table_ref(table)
+        src = resolve_table_ref(source_table) if source_table is not None else None
+        set_fields(
+            self,
+            table=tbl,
+            column=resolve_col_ref(column, table_ref=tbl),
+            source_table=src,
+            schema=schema,
+        )
+
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("table", ctx.schema, ctx.table), dep("col", ctx.schema, ctx.table, self.column)}
+        if self.source_table is not None:
+            src_sch, src_tbl = (
+                self.source_table.split(".", 1)
+                if "." in self.source_table
+                else (ctx.schema, self.source_table)
+            )
+            deps.add(dep("table", src_sch, src_tbl))
+        return frozenset(deps)
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        src_sch: str | None = ctx.schema
+        src_tbl = ctx.table
+        if self.source_table is not None:
+            if "." in self.source_table:
+                src_sch, src_tbl = self.source_table.split(".", 1)
+            else:
+                src_tbl = self.source_table
+        cq = compile_sync_identity_sequence(
+            ctx.schema,
+            ctx.table,
+            self.column,
+            source_schema=src_sch,
+            source_table=src_tbl,
+        )
+        yield ctx.step(
+            QueryAction(query=cq),
+            f"Sync identity sequence on {ctx.table}.{self.column} from {src_tbl}",
+            lock_mode=LockMode.ACCESS_SHARE,
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
