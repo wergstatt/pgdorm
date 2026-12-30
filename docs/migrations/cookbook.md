@@ -112,6 +112,9 @@ Declare `pgd.fk(...)` on the model and render. With `online=True` (the default o
 
 Add a member on the backing `IntEnum` (e.g. `RoomCategory.SUITE = 5`) and render. `pgdorm` emits `pgdm.SyncTypeTable(...)` — pure DML at `LockMode.NONE` with zero `ALTER TYPE` locks. Published `TypeTable` seed codes are immutable by design: `render` rejects renaming or removing existing codes because historical rows and external integrations depend on stable lookup values (add a new member and deprecate the old one instead).
 
+> [!IMPORTANT]
+> **Safe rolling-deployment order:** Deploy the application version that declares the new `TypeTable` or PostgreSQL `Enum` member **first**, before enabling code paths that write it. If an older running instance reads a row containing a member it does not yet declare, hydration raises `pgd.errors.UnknownEnumMemberError` naming the table, column, and unrecognized value.
+
 ---
 
 ## 12. Data backfill migration (`RunPython`)

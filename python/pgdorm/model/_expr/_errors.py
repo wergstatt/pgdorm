@@ -69,3 +69,31 @@ class MultipleResultsError(_QueryCardinalityError):
 
 class OptimisticLockError(PgdormError):
     """Raised when an optimistic-locked UPDATE/DELETE affects zero rows."""
+
+
+class UnknownEnumMemberError(PgdormError, ValueError):
+    """Raised when PostgreSQL returns a TypeTable or Enum value unknown to this app version."""
+
+    enum_type: type[object]
+    value: object
+    table: str | None
+    column: str | None
+
+    def __init__(
+        self,
+        enum_type: type[object],
+        value: object,
+        *,
+        table: str | None = None,
+        column: str | None = None,
+    ) -> None:
+        self.enum_type = enum_type
+        self.value = value
+        self.table = table
+        self.column = column
+        loc = f"{table}.{column}" if table and column else (column or table or enum_type.__name__)
+        super().__init__(
+            f"Unknown {enum_type.__name__} member {value!r} for {loc}: "
+            "the database returned a member that this application version does not know "
+            "(deploy the new member before writing it)."
+        )

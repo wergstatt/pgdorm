@@ -8,6 +8,7 @@ from pgdorm.model import (
     PgdormError,
     QueryBuildError,
     SchemaLintError,
+    UnknownEnumMemberError,
 )
 from pgdorm.query import (
     JoinLintError,
@@ -83,6 +84,7 @@ __all__ = [
     "UndefinedColumnError",
     "UndefinedTableError",
     "UniqueViolationError",
+    "UnknownEnumMemberError",
     "UnsafeDmlError",
     "WireTimeoutError",
     "WireTransportError",

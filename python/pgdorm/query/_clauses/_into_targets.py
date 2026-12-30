@@ -19,7 +19,7 @@ from typing import (
 
 from pgdorm._compat import NamedTupleProto
 from pgdorm.enums import PgInfinity
-from pgdorm.model import ColBase, Interval, QueryBuildError, TableMeta, TypeTableMeta
+from pgdorm.model import ColBase, Interval, QueryBuildError, TableInfo, TableMeta, TypeTableMeta
 from pgdorm.query._clauses._pydantic import is_pydantic_row_model
 
 type FieldPostSpec = tuple[
@@ -301,30 +301,32 @@ def wrap_flat_into_target(
     return FlatIntoTarget(model_cls=model_cls, posts=tuple(post_items))
 
 
+def _col_tuple_post_spec(col: ColBase | None, label: str) -> FieldPostSpec | None:
+    if col is None:
+        return None
+    type_dec = col.type_decorator
+    raw_enum = col.enum_type
+    enum_cls = raw_enum if isinstance(raw_enum, type) and issubclass(raw_enum, Enum) else None
+    iv_kind = (
+        ("pg_interval" if col.is_pg_interval else "timedelta")
+        if col.pg_type == "interval"
+        else None
+    )
+    if type_dec is None and enum_cls is None and iv_kind is None:
+        return None
+    owner_meta = TableInfo.try_of(col.owner)
+    eff_label = (
+        f"{owner_meta.table}.{col.name}" if owner_meta is not None and "." not in label else label
+    )
+    return (enum_cls, type_dec, False, False, iv_kind, eff_label)
+
+
 def build_tuple_post_target(
     items: Sequence[tuple[ColBase | None, str]],
 ) -> object | None:
     """Build a `__pg_tuple_post__` carrier when any projected column needs decoding."""
-    posts: list[FieldPostSpec | None] = []
-    any_needed = False
-    for col, label in items:
-        if col is None:
-            posts.append(None)
-            continue
-        type_dec = col.type_decorator
-        raw_enum = col.enum_type
-        enum_cls = raw_enum if isinstance(raw_enum, type) and issubclass(raw_enum, Enum) else None
-        iv_kind = (
-            ("pg_interval" if col.is_pg_interval else "timedelta")
-            if col.pg_type == "interval"
-            else None
-        )
-        if type_dec is None and enum_cls is None and iv_kind is None:
-            posts.append(None)
-            continue
-        any_needed = True
-        posts.append((enum_cls, type_dec, False, False, iv_kind, label))
-    if not any_needed:
+    posts = [_col_tuple_post_spec(col, label) for col, label in items]
+    if not any(p is not None for p in posts):
         return None
     return TuplePostTarget(posts=tuple(posts))
 

@@ -153,6 +153,7 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
     assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.WireTransportError)
     assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.WireTransportError)
     assert issubclass(pgd.errors.PoolTimeoutError, (pgd.errors.PgdormError, TimeoutError))
+    assert issubclass(pgd.errors.UnknownEnumMemberError, (pgd.errors.PgdormError, ValueError))
     assert pgd.types.Interval(months=1, days=15).months == 1
     assert pgd.fn.escape_like("100%_vip") == r"100\%\_vip"
     assert date(2026, 1, 1) < pgd.enums.PgInfinity.POSITIVE

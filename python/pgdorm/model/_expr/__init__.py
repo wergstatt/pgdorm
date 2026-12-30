@@ -75,6 +75,7 @@ from pgdorm.model._expr._errors import OptimisticLockError as OptimisticLockErro
 from pgdorm.model._expr._errors import PgdormError as PgdormError
 from pgdorm.model._expr._errors import QueryBuildError as QueryBuildError
 from pgdorm.model._expr._errors import SchemaLintError as SchemaLintError
+from pgdorm.model._expr._errors import UnknownEnumMemberError as UnknownEnumMemberError
 from pgdorm.model._expr._expr import AliasedExpr as AliasedExpr
 from pgdorm.model._expr._expr import BoolPredicate as BoolPredicate
 from pgdorm.model._expr._expr import BoundExpr as BoundExpr
