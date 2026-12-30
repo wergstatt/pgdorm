@@ -348,7 +348,6 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
 
     rep_fr = cov_fr.report()
     assert rep_fr.probe_error_queries == ()
-    assert _query_by_tag(rep_fr, "safety.rls_set_config").unprobeable_reason is not None
     q_fr = _query_by_tag(rep_fr, "safety.rls_upd_fr")
     covered_outcomes_fr = {(b.kind.value, b.outcome) for b in q_fr.covered_branches}
     assert ("where_predicate", "true") in covered_outcomes_fr

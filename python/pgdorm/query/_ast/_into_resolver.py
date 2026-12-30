@@ -14,6 +14,7 @@ from pgdorm.model import (
 )
 from pgdorm.query._ast._into_bindings import (
     SourceBinding,
+    _projected_name,
     assign_include_col_indices,
     check_to_one_not_collection,
     check_unused_explicit_and_includes,
@@ -650,25 +651,28 @@ def _resolve_explicit_with_nested_into(
     field_order: list[str] = []
     primary_opt = bindings[0] if bindings else None
     for fspec in extract_row_model_field_specs(model_cls):
-        if (inc_hit := _match_top_include_field(fspec, model_cls.__name__, includes)) is not None:
-            inc, slot = inc_hit
-            _check_include_proj_conflict(inc_pairs, inc, slot)
-            inc_slots.append(slot)
-            inc_pairs.append((inc, slot))
-            used_inc.add(inc.alias)
-            field_order.append(fspec.py_name)
-            continue
-        if (
-            resolve_model_field_key(fspec, proj_map) is None
-            and is_nested_model_ann(fspec.annotation)
-            and not is_scalar_col_field(fspec, fspec.annotation, primary_opt, bindings)
-        ):
-            child_plan = _resolve_nested_child_field(
-                fspec, model_cls.__name__, bindings, proj_cols, inc_pairs
-            )
-            children.append((fspec.py_name, child_plan))
-            field_order.append(fspec.py_name)
-            continue
+        if resolve_model_field_key(fspec, proj_map) is None:
+            if (
+                inc_hit := _match_top_include_field(fspec, model_cls.__name__, includes)
+            ) is not None:
+                inc, slot = inc_hit
+                _check_include_proj_conflict(inc_pairs, inc, slot)
+                inc_slots.append(slot)
+                inc_pairs.append((inc, slot))
+                used_inc.add(inc.alias)
+                field_order.append(fspec.py_name)
+                continue
+            if is_nested_model_ann(fspec.annotation) and not is_scalar_col_field(
+                fspec, fspec.annotation, primary_opt, bindings
+            ):
+                child_plan = _resolve_nested_child_field(
+                    fspec, model_cls.__name__, bindings, proj_cols, inc_pairs
+                )
+                children.append((fspec.py_name, child_plan))
+                field_order.append(fspec.py_name)
+                continue
+            if fspec.has_default:
+                continue
         col_idx = len(proj_cols)
         sc_slot = resolve_scalar_explicit_slot(
             model_cls, fspec, proj_map, outer_aliases, col_index_override=col_idx
@@ -713,7 +717,16 @@ def resolve_select_into(
         for fs in field_specs
     )
     if explicit_columns:
-        if has_nested_tables and bindings:
+        proj_names = {
+            name for item in explicit_columns if (name := _projected_name(item)) is not None
+        }
+        has_unprojected_nested = any(
+            resolve_model_field_key(fs, proj_names) is None
+            and is_nested_model_ann(fs.annotation)
+            and not is_scalar_col_field(fs, fs.annotation, primary_opt, bindings)
+            for fs in field_specs
+        )
+        if has_unprojected_nested and bindings:
             return _resolve_explicit_with_nested_into(
                 model_cls, bindings, includes, explicit_columns, outer_aliases
             )

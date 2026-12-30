@@ -332,29 +332,14 @@ def plan_range_partition_cutover(
     cutover_ops = tuple(_build_cutover_ops(cur_tbl, des_tbl, target, spec))
 
     v1, v2 = _resolve_versions(version_prefix)
-    prep_raw = Migration(version=v1, title=f"prep_partition_{bare}", ops=prep_ops)
+    prep_mig = Migration(version=v1, title=f"prep_partition_{bare}", ops=prep_ops)
     mid_snap = replay_migrations_to_snapshot(
-        (prep_raw,), schema=current.schema, schemas=current.schemas, base_snapshot=current
-    )
-    cutover_raw = Migration(
-        version=v2, title=f"cutover_partition_{bare}", ops=cutover_ops, atomic=True
-    )
-    final_snap = replay_migrations_to_snapshot(
-        (cutover_raw,), schema=current.schema, schemas=target.schemas, base_snapshot=mid_snap
-    )
-    prep_mig = Migration(
-        version=v1,
-        title=f"prep_partition_{bare}",
-        ops=prep_ops,
-        before_snapshot_hash=current.canonical_hash(),
-        after_snapshot_hash=mid_snap.canonical_hash(),
+        (prep_mig,), schema=current.schema, schemas=current.schemas, base_snapshot=current
     )
     cutover_mig = Migration(
-        version=v2,
-        title=f"cutover_partition_{bare}",
-        ops=cutover_ops,
-        atomic=True,
-        before_snapshot_hash=mid_snap.canonical_hash(),
-        after_snapshot_hash=final_snap.canonical_hash(),
+        version=v2, title=f"cutover_partition_{bare}", ops=cutover_ops, atomic=True
+    )
+    replay_migrations_to_snapshot(
+        (cutover_mig,), schema=current.schema, schemas=target.schemas, base_snapshot=mid_snap
     )
     return prep_mig, cutover_mig

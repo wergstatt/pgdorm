@@ -77,7 +77,8 @@ async def test_deferrable_fk_introspect_and_upgrade_roundtrip(pg_db: TestDB) -> 
         },
     )
     ops_up = diff_snapshots(live_v1, target_v2)
-    assert len(ops_up) >= 2
+    assert len(ops_up) == 1
+    assert ops_up[0].op_kind == "alter_constraint_deferrable"
     m_up = Migration(version="20261203_aaaaaa", title="defer_fk", ops=ops_up)
     await upgrade_schema(
         pg_db, [m_up], schema=schema, policy=MigrationPolicy(online=True, allow_breaking=True)

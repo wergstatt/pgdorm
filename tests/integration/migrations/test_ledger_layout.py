@@ -202,7 +202,7 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
                 stamp.__pg_columns__["fingerprint"],
             )
         )
-        assert ver == 7
+        assert ver == 8
         assert fp != legacy_v4_fp
 
     async with await psycopg.AsyncConnection.connect(
@@ -300,12 +300,12 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
             )
             assert ver == 5
 
-            # 4. A write command (sync_schema) hitting 42703 self-migrates `_pgdm` to v7.
+            # 4. A write command (sync_schema) hitting 42703 self-migrates `_pgdm` to v8.
             await pgdm.sync_schema(fresh, (Region,), schema="core")
             ver_after = await fresh.scalar(
                 pgd.select(stamp).columns(stamp.__pg_columns__["layout_version"])
             )
-            assert ver_after == 7
+            assert ver_after == 8
     finally:
         async with await psycopg.AsyncConnection.connect(
             private_dsn, autocommit=True, prepare_threshold=None

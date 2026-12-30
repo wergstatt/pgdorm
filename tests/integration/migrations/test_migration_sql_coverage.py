@@ -296,7 +296,6 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
     report = cov.report()
     assert report.probe_error_queries == ()
     assert report.unacknowledged_unprobeable_queries == ()
-    assert len(report.acknowledged_unprobeable_queries) == 1
     report.assert_min_coverage(100.0)
 
 

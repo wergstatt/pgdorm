@@ -295,10 +295,12 @@ async def test_sql_coverage_live_allow_unprobeable_and_stale_ack(dorm_db: TestDB
         .returning(Guest)
     )
     with sql_coverage() as cov:
-        await dorm_db.one(
-            pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="live uuidv7 probe")
+        await dorm_db.all(
+            pgd.select(Guest)
+            .where(pgd.func("uuidv7").is_not_null())
+            .allow_unprobeable(reason="live uuidv7 probe")
         )
-        await dorm_db.one(pgd.select_expr(pgd.func("random")))
+        await dorm_db.all(pgd.select(Guest).where(pgd.func("random") >= 0.0))
         for email in ("ack-probe@savanna.org", "missing-ack@savanna.org"):
             await dorm_db.one_or_none(
                 pgd.select(Guest)

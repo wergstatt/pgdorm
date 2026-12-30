@@ -552,3 +552,19 @@ async def test_transaction_mode_prepared_statements_isolated_by_search_path(
             DropSchema(schema=s_b, if_exists=True, cascade=True),
             schema=s_a,
         )
+
+
+@pytest.mark.pool_mode("transaction")
+async def test_listen_detects_transaction_pooler_with_default_pool_mode(
+    dorm_db: TestDB,
+) -> None:
+    # Connecting through PgBouncer transaction mode WITHOUT setting pool_mode=TRANSACTION:
+    # listen() compares handshake BackendKeyData PID vs pg_backend_pid() in 1 RTT and fails fast.
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=2)
+    ch = pgd.Channel("pgbouncer_detect_ch")
+    try:
+        with pytest.raises(RuntimeError, match="DualPool"):
+            async with pool.listen(ch):
+                pass
+    finally:
+        await pool.close()

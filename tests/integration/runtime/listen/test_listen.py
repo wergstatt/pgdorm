@@ -243,6 +243,9 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
 
             # Wait for the listener's new TCP session, then notify until LISTEN re-subscribes
             await asyncio.wait_for(relay_connected.wait(), timeout=5.0)
+            gap = await recv_task
+            assert isinstance(gap, pgd.ListenGap)
+            recv_task = asyncio.create_task(listener.recv(timeout=8.0))
             while not recv_task.done():
                 await pg_db.notify(reconn_ch, "after-reconnect")
                 await asyncio.sleep(0.05)
@@ -329,9 +332,12 @@ async def test_listen_dynamic_subscribe_across_drop_and_reconnect(
             with pytest.raises(pgd.errors.PgdormError):
                 await listener.listen(ch_b)
 
-            # Receiving triggers reconnect and re-subscribes both ch_a and ch_b.
+            # Receiving triggers reconnect, yields ListenGap, and re-subscribes both ch_a and ch_b.
             recv_task = asyncio.create_task(listener.recv(timeout=8.0))
             await asyncio.wait_for(relay_connected.wait(), timeout=5.0)
+            gap2 = await recv_task
+            assert isinstance(gap2, pgd.ListenGap)
+            recv_task = asyncio.create_task(listener.recv(timeout=8.0))
             while not recv_task.done():
                 await pg_db.notify(ch_b, "2")
                 await asyncio.sleep(0.05)

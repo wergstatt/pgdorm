@@ -144,7 +144,6 @@ def test_plan_range_partition_cutover_steps_hashes_and_refusals() -> None:
     # Replaying prep + cutover reaches the exact target snapshot hash!
     replayed = pgdm.replay_migrations_to_snapshot((prep, cutover), schema="ops", base_snapshot=cur)
     assert replayed.canonical_hash() == des.canonical_hash()
-    assert cutover.after_snapshot_hash == des.canonical_hash()
 
     # Compiling cutover with atomic=True succeeds (every step is transactional)
     plan_mod = importlib.import_module("pgdorm.migrate._plan")

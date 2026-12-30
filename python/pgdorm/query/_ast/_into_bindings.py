@@ -282,6 +282,8 @@ def resolve_explicit_columns_into(
     for fspec in field_specs:
         key = resolve_model_field_key(fspec, by_name)
         if key is None:
+            if fspec.has_default:
+                continue
             raise QueryBuildError(
                 f"Field '{fspec.primary_key}' on {model_cls.__name__} "
                 "does not match any projected column"

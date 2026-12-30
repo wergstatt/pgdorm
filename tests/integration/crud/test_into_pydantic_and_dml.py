@@ -367,7 +367,27 @@ async def test_client_json_mode_range_point_and_box_live(dorm_db: TestDB) -> Non
     )
     server_obj = json.loads(await dorm_db.json_one(rng_q, mode=JsonMode.SERVER))
     client_obj = json.loads(await dorm_db.json_one(rng_q, mode=JsonMode.CLIENT))
-    assert client_obj["stay"] == server_obj["stay"] == "[2026-01-01,2026-01-05)"
-    assert client_obj["empty_rng"] == server_obj["empty_rng"] == "empty"
+    assert (
+        client_obj["stay"]
+        == server_obj["stay"]
+        == {
+            "lower": "2026-01-01",
+            "upper": "2026-01-05",
+            "lower_inc": True,
+            "upper_inc": False,
+            "empty": False,
+        }
+    )
+    assert (
+        client_obj["empty_rng"]
+        == server_obj["empty_rng"]
+        == {
+            "lower": None,
+            "upper": None,
+            "lower_inc": False,
+            "upper_inc": False,
+            "empty": True,
+        }
+    )
     assert client_obj["pt"] == server_obj["pt"] == "(1.5,2.5)"
     assert client_obj["area"] == "((3.0,4.0),(1.0,2.0))"

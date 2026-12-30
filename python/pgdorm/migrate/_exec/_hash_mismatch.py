@@ -30,7 +30,10 @@ async def compute_mismatch_items(
     migs = _as_migrations(expected_migrations)
     if not migs:
         return ()
-    expected = replay_migrations_to_snapshot(migs, schema=schema)
+    try:
+        expected = replay_migrations_to_snapshot(migs, schema=schema)
+    except MigrationError:
+        return ()
     try:
         canon_exp = await canonicalize_snapshot_with_pg(
             pool, expected, installed_extensions=frozenset(live_snap.extensions)

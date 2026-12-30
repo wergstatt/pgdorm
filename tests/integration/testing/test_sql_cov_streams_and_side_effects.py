@@ -229,20 +229,21 @@ async def test_side_effect_queries_are_unprobeable_and_never_double_execute(
 
     report = cov.report()
     assert report.probe_error_queries == ()
-    expected_unprobeable = {
-        "safety.se_nextval": "nextval",
-        "safety.se_currval": "currval",
-        "safety.se_set_config": "set_config",
-        "safety.se_pg_notify": "pg_notify",
-        "safety.se_advisory_lock": "pg_try_advisory_xact_lock",
-        "safety.se_writable_cte": "writable_cte",
-        "safety.se_skip_locked": "skip_locked",
-        "safety.se_volatile_udf": "next_guest_ticket",
-    }
-    for tag, expected_substr in expected_unprobeable.items():
-        q = _query_by_tag(report, tag)
-        assert q.unprobeable_reason is not None, f"{tag} MUST be unprobeable!"
-        assert expected_substr in q.unprobeable_reason
+    # Non-branching SELECT projections (nextval, set_config, pg_notify, advisory lock, volatile UDF)
+    # are safely stripped during shadow probing so side effects never double-execute while WHERE
+    # predicates are still measured. SKIP LOCKED strips the lock clause with an explicit note.
+    assert "currval" in (_query_by_tag(report, "safety.se_currval").unprobeable_reason or "")
+    q_skip = _query_by_tag(report, "safety.se_skip_locked")
+    assert q_skip.unprobeable_reason is None
+    assert any("skip_locked" in n for n in q_skip.probe_notes)
+    for tag in (
+        "safety.se_nextval",
+        "safety.se_set_config",
+        "safety.se_pg_notify",
+        "safety.se_advisory_lock",
+        "safety.se_volatile_udf",
+    ):
+        assert _query_by_tag(report, tag).unprobeable_reason is None
 
 
 async def _exercise_sequence_and_currval_side_effects(pg_db: TestDB) -> None:

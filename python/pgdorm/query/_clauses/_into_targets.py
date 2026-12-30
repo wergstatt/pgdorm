@@ -85,6 +85,7 @@ class RowModelField:
     py_name: str
     candidates: tuple[str, ...]
     annotation: object
+    has_default: bool = False
 
     @property
     def primary_key(self) -> str:
@@ -135,18 +136,27 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
     if dataclasses.is_dataclass(cls):
         return tuple(
             RowModelField(
-                py_name=f.name, candidates=(f.name,), annotation=hints.get(f.name, f.type)
+                py_name=f.name,
+                candidates=(f.name,),
+                annotation=hints.get(f.name, f.type),
+                has_default=(
+                    f.default is not dataclasses.MISSING
+                    or f.default_factory is not dataclasses.MISSING
+                ),
             )
             for f in dataclasses.fields(cls)
             if f.init
         )
     if issubclass(cls, tuple) and isinstance(cls, NamedTupleProto):
+        raw_nt_defaults = cls.__dict__.get("_field_defaults")
+        nt_defaults = raw_nt_defaults if isinstance(raw_nt_defaults, Mapping) else {}
         return tuple(
             RowModelField(
                 py_name=name,
                 candidates=(name,),
                 # typing-boundary: untyped NamedTuple field defaults to Any
                 annotation=hints.get(name, Any),
+                has_default=name in nt_defaults,
             )
             for name in cls._fields
         )
@@ -163,6 +173,7 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
                     py_name=name,
                     candidates=_pydantic_field_candidates(name, info),
                     annotation=ann,
+                    has_default=not info.is_required(),
                 )
             )
         return tuple(out)

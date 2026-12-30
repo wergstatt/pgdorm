@@ -104,12 +104,13 @@ def test_sql_coverage_xdist_fail_closed_unprobeable_ack_live(
 ) -> None:
     dsn, pool_mode = worker_db_dsn(pg_info, dorm_seeded.schema), pg_info.pool_mode.value
     tmpl = (
-        "import pgdorm as pgd\n"
+        "import pgdorm as pgd\nfrom tests.test_support.dorm import Guest\n"
         "async def test_{name}() -> None:\n"
         "    pool = await pgd.Pool.connect(\n"
         "        {dsn!r}, max_size=2, pool_mode=pgd.enums.PoolMode({pm!r})\n"
         "    )\n"
-        "    try: await pool.one(pgd.select_expr(pgd.func('uuidv7')){suffix})\n"
+        "    q = pgd.select(Guest).where(pgd.func('uuidv7').is_not_null()){suffix}\n"
+        "    try: await pool.all(q)\n"
         "    finally: await pool.close()\n"
     )
     t_ack, t_unack = tmp_path / "test_ack_worker.py", tmp_path / "test_unack_worker.py"

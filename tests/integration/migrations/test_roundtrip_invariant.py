@@ -16,7 +16,6 @@ from tests.test_support.dorm import (
     TYPE_DORM_TABLES,
     DoorEvent,
     Dormitory,
-    Region,
     RoomAvailability,
     RoomCategory,
     Species,
@@ -234,14 +233,27 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
     count = await pg_db.scalar(pgd.select(h_door).columns(pgd.func("count", pgd.lit(1))))
     assert count == 1
 
-    # Append-only trigger installed by the rendered migration rejects UPDATE and DELETE live.
-    assert isinstance(reg_id, int)
+    # Append-only guard blocks UPDATE/DELETE at build time, AND the live PG trigger rejects them.
+    audit_row = await pg_db.one(
+        pgd.insert(AppendOnlyAuditEntry)
+        .values(AppendOnlyAuditEntry(event_code="rt-1", payload="roundtrip_check"))
+        .returning(AppendOnlyAuditEntry)
+    )
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="append-only"):
+        pgd.update(AppendOnlyAuditEntry)
+    h_audit = hist_tables["workspace.append_only_audit_entry"]
+    h_audit_id = hist_tables.col("workspace.append_only_audit_entry", "append_only_audit_entry_id")
     with pytest.raises(pgd.errors.PostgresError, match="append-only"):
         await pg_db.execute(
-            pgd.update(Region).set(name="Tampered").where(Region.region_id == reg_id)
+            pgd.update(h_audit)
+            .set(payload="Tampered")
+            .where(h_audit_id == audit_row.append_only_audit_entry_id)
         )
     with pytest.raises(pgd.errors.PostgresError, match="append-only"):
-        await pg_db.execute(pgd.delete(Region).where(Region.region_id == reg_id))
+        await pg_db.execute(
+            pgd.delete(h_audit).where(h_audit_id == audit_row.append_only_audit_entry_id)
+        )
+    assert isinstance(reg_id, int)
     assert await pg_db.scalar(pgd.select(Dormitory).columns(Dormitory.name)) == "North Trunk Hall"
 
 

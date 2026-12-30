@@ -472,8 +472,8 @@ async def test_retry_create_index_and_set_not_null_matches_clean(pg_db: TestDB) 
         )
     )
 
-    # Attempt 1: ADD CONSTRAINT NOT NULL NOT VALID commits; VALIDATE CONSTRAINT fails on NULL.
-    with pytest.raises(pgd.errors.PostgresError):
+    # Attempt 1: pre-check catches NULL rows before adding NOT VALID constraint.
+    with pytest.raises(pgdm.MigrationError, match=r"(?i)backfill"):
         await pgdm.upgrade_schema(pg_db, [mig], schema="core")
 
     # Fix NULL; Attempt 2 skips ADD CONSTRAINT, validates NOT NULL, fails CREATE UNIQUE INDEX.

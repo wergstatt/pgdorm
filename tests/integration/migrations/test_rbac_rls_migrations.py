@@ -247,13 +247,13 @@ async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
     # 1. Policy-only table (no column defaults/checks/partial indexes) hits empty expr-canon path
     #    and adding a second policy table hits multi-table pg_policy.relname filtering.
     policy_only_reg = pgd.Registry(
-        Workspace, MembershipWindow, DocumentTemporalAccess, roles=(APP_ROLE,)
+        Workspace, MembershipWindow, DocumentTemporalAccess, roles={APP_ROLE: ()}
     )
     await pgdm.sync_schema(pg_db, policy_only_reg, title="policy_only_init")
     assert (await pgdm.plan_migration(pg_db, policy_only_reg, title="policy_only_noop")).is_empty
 
     two_policy_reg = pgd.Registry(
-        Workspace, MembershipWindow, DocumentTemporalAccess, DocumentUnforced, roles=(APP_ROLE,)
+        Workspace, MembershipWindow, DocumentTemporalAccess, DocumentUnforced, roles={APP_ROLE: ()}
     )
     await pgdm.sync_schema(pg_db, two_policy_reg, title="add_second_policy_table")
     assert (await pgdm.plan_migration(pg_db, two_policy_reg, title="two_policy_noop")).is_empty

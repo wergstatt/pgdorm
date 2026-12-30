@@ -2,7 +2,16 @@
 
 from collections.abc import Mapping, Sequence
 
-from pgdorm.model import AliasedExpr, ColBase, ColNode, Table, TableInfo, TypeTable
+from pgdorm.model import (
+    AliasedExpr,
+    CastNode,
+    ColBase,
+    ColNode,
+    LitNode,
+    Table,
+    TableInfo,
+    TypeTable,
+)
 from pgdorm.query._ast import (
     Delete,
     Insert,
@@ -33,6 +42,8 @@ from pgdorm.query._clauses import (
 from pgdorm.query._compile._compile_json_types import (
     col_needs_server_json_fmt,
     format_server_json_col,
+    format_server_json_pg_type,
+    pg_type_needs_server_json_fmt,
 )
 
 _PG_MAX_JSON_PAIRS = 50
@@ -287,21 +298,24 @@ def _resolve_proj_col(
     item: object,
     idx: int,
     src_tables: Mapping[str, type[Table | TypeTable]],
-) -> tuple[str, ColBase | None]:
+) -> tuple[str, ColBase | None, str | None]:
     if isinstance(item, AliasedExpr):
         col_obj: ColBase | None = None
+        pg_type_hint: str | None = None
         if isinstance(item.node, ColNode) and item.node.table is not None:
             tbl = src_tables.get(item.node.table)
             if tbl is not None:
                 col_obj = tbl.__pg_meta__.columns.get(item.node.name)
-        return item.name, col_obj
+        elif isinstance(item.node, (LitNode, CastNode)) and item.node.pg_type:
+            pg_type_hint = item.node.pg_type
+        return item.name, col_obj, pg_type_hint
     if isinstance(item, ColBase):
-        return item.name, item
+        return item.name, item, None
     if isinstance(item, (OldRef, NewRef)):
-        return item.name, item.col
+        return item.name, item.col, None
     if isinstance(item, MergeActionRef):
-        return item.name, None
-    return f"col_{idx}", None
+        return item.name, None, None
+    return f"col_{idx}", None, None
 
 
 def _explicit_cols_flat_override(
@@ -314,14 +328,21 @@ def _explicit_cols_flat_override(
     needs_custom = bool(key_map)
     pairs: list[tuple[str, str]] = []
     for idx, item in enumerate(items):
-        sql_name, col_obj = _resolve_proj_col(item, idx, src_tables)
-        if (not include_secrets and col_obj is not None and col_obj.secret) or (
-            col_needs_server_json_fmt(col_obj)
+        sql_name, col_obj, pg_type_hint = _resolve_proj_col(item, idx, src_tables)
+        if (
+            (not include_secrets and col_obj is not None and col_obj.secret)
+            or col_needs_server_json_fmt(col_obj)
+            or pg_type_needs_server_json_fmt(pg_type_hint)
         ):
             needs_custom = True
         out_key = key_map.get(sql_name, sql_name)
         ref = f"_pgdorm_j.{quote_ident(sql_name)}"
-        pairs.append((out_key, redact_col_expr(ref, col_obj, include_secrets=include_secrets)))
+        val_sql = (
+            redact_col_expr(ref, col_obj, include_secrets=include_secrets)
+            if col_obj is not None
+            else format_server_json_pg_type(ref, pg_type_hint)
+        )
+        pairs.append((out_key, val_sql))
     return build_json_object_sql(pairs) if needs_custom else None
 
 

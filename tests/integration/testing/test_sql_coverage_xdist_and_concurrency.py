@@ -319,7 +319,8 @@ def test_live_all_unprobeable_run_fail_under_zero_vs_positive(
             f"--pgdorm-sql-cov-report=json:{out_json}",
         ],
     )
-    assert res_zero.returncode == 0, res_zero.stdout
+    assert res_zero.returncode != 0
+    assert "0 coverable SQL branches" in res_zero.stdout
     summary = json.loads(out_json.read_text(encoding="utf-8"))["summary"]
     assert (summary["total_branches"], summary["unprobeable_queries"]) == (0, 1)
 

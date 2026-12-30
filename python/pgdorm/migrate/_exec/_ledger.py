@@ -237,16 +237,10 @@ def _start_event_insert(start_detail: str | None) -> Insert[MigrationEventRecord
     seq_expr = func(
         "pg_get_serial_sequence", f"{PGDORM_SCHEMA}.migration_record", "migration_record_id"
     )
-    return (
-        insert(MigrationEventRecord)
-        .values(
-            migration_record_id=func("currval", seq_expr, returns=int),
-            migration_event_type_id=int(MigrationEventTypeEnum.START),
-            detail=start_detail,
-        )
-        .allow_unprobeable(
-            reason="uses currval() chained to preceding pipelined migration INSERT in 1 RTT"
-        )
+    return insert(MigrationEventRecord).values(
+        migration_record_id=func("currval", seq_expr, returns=int),
+        migration_event_type_id=int(MigrationEventTypeEnum.START),
+        detail=start_detail,
     )
 
 
@@ -481,7 +475,7 @@ async def complete_migration(
         )
         .where(
             MigrationRecord.migration_record_id == migration_record_id,
-            MigrationRecord.finished_at == _pg_now(),
+            MigrationRecord.finished_at.is_not_distinct_from(_pg_now()),
         ),
         (
             MigrationEventRecord.migration_record_id,

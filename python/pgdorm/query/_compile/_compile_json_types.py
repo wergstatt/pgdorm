@@ -31,15 +31,19 @@ def _scalar_needs_fmt(canon: str) -> bool:
     return base in ("numeric", "timestamptz", "interval") or base in _RANGE_ELEM_CANON
 
 
+def pg_type_needs_server_json_fmt(pg_type: str | None) -> bool:
+    """Return True when PG's native `to_json` for `pg_type` differs from Pydantic JSON schema."""
+    if not pg_type:
+        return False
+    info = PgType.parse(pg_type)
+    if info.is_array:
+        return _scalar_needs_fmt(info.elem_type or "")
+    return _scalar_needs_fmt(info.canonical)
+
+
 def col_needs_server_json_fmt(col: ColBase | None) -> bool:
     """Return True when PG's native `to_json` differs from the canonical Pydantic JSON schema."""
-    if col is None:
-        return False
-    info = PgType.parse(col.pg_type)
-    if info.is_array:
-        elem = info.elem_type or ""
-        return _scalar_needs_fmt(elem)
-    return _scalar_needs_fmt(info.canonical)
+    return False if col is None else pg_type_needs_server_json_fmt(col.pg_type)
 
 
 def _fmt_timestamptz_utc_sql(expr: str) -> str:
@@ -114,13 +118,20 @@ def _fmt_array_json_sql(ref_sql: str, elem_canon: str) -> str:
     return ref_sql
 
 
+def format_server_json_pg_type(ref_sql: str, pg_type: str | None) -> str:
+    """Format a SQL value expression of `pg_type` into canonical Pydantic-compatible JSON."""
+    if not pg_type:
+        return ref_sql
+    info = PgType.parse(pg_type)
+    if info.is_array:
+        return _fmt_array_json_sql(ref_sql, info.elem_type or "")
+    return _fmt_scalar_json_sql(ref_sql, info.canonical)
+
+
 def format_server_json_col(ref_sql: str, col: ColBase | None, *, include_secrets: bool) -> str:
     """Apply secret redaction and canonical Pydantic-compatible JSON formatting in SQL."""
     if not include_secrets and col is not None and col.secret:
         return f"CASE WHEN {ref_sql} IS NOT NULL THEN {_REDACTED_SQL_LIT} ELSE NULL END"
     if col is None:
         return ref_sql
-    info = PgType.parse(col.pg_type)
-    if info.is_array:
-        return _fmt_array_json_sql(ref_sql, info.elem_type or "")
-    return _fmt_scalar_json_sql(ref_sql, info.canonical)
+    return format_server_json_pg_type(ref_sql, col.pg_type)
