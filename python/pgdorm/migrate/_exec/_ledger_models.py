@@ -78,6 +78,7 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
     managed_roles: Col[list[str] | None] = col(default=None)
     before_snapshot_hash: Col[str | None] = col(default=None)
     after_snapshot_hash: Col[str | None] = col(default=None)
+    snapshot_verified: Col[bool | None] = col(default=None)
     locked_by: Col[str | None] = col(default=None)
     lease_expires_at: Col[datetime | None] = col(default=None)
     backend_pid: Col[int | None] = col(default=None)

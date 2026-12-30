@@ -473,6 +473,13 @@ def cmd_migration_upgrade(
     target_version: Annotated[
         str | None, typer.Option("--to", "--target", help="Stop after this migration version.")
     ] = None,
+    accept_schema: Annotated[
+        str | None,
+        typer.Option(
+            "--accept-schema",
+            help="Show differences and accept the live schema state for this migration version.",
+        ),
+    ] = None,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Preview pending upgrades without running DDL.")
     ] = False,
@@ -508,6 +515,7 @@ def cmd_migration_upgrade(
     cmd = UpgradeCmd(
         migrations_dir=migrations_dir,
         target_version=target_version,
+        accept_schema=accept_schema,
         dry_run=dry_run,
         check=check,
         sql=sql,

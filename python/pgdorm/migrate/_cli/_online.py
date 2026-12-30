@@ -138,6 +138,8 @@ def _validate_upgrade_flags(cmd: UpgradeCmd, common: CommonOptions) -> None:
         raise MigrationError("--check requires --dry-run on migration upgrade")
     if cmd.sql and common.json_output:
         raise MigrationError("Cannot combine --json and --sql")
+    if cmd.accept_schema is not None and cmd.dry_run:
+        raise MigrationError("--accept-schema cannot be combined with --dry-run")
 
 
 async def _print_upgrade_dry_run(
@@ -187,11 +189,15 @@ async def handle_upgrade(
         mig_dir = Path("migrations")
     if cmd.dry_run:
         return await _print_upgrade_dry_run(cmd, app, pool, common, prim, base_pol, mig_dir)
+    if cmd.accept_schema is not None and app.tables and not common.json_output:
+        drift_rep = await app.check_drift(pool, schema=prim)
+        emit(format_drift(drift_rep))
     applied = await app.upgrade(
         pool,
         schema=prim,
         migrations_dir=mig_dir,
         target_version=cmd.target_version,
+        accept_schema=cmd.accept_schema,
         policy=base_pol,
     )
     if common.json_output:

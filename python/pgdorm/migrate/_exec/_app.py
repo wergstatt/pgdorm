@@ -251,6 +251,7 @@ class MigrationApp:
             allow_newer_migrations=(
                 override.allow_newer_migrations or self.policy.allow_newer_migrations
             ),
+            accept_schema=override.accept_schema or self.policy.accept_schema,
             schemas=override.schemas or self.policy.schemas,
             ignore_tables=self.policy.ignore_tables | override.ignore_tables,
             lock_policy=override.lock_policy,
@@ -424,6 +425,7 @@ class MigrationApp:
         migrations_dir: Path | None = None,
         to: str | None = None,
         target_version: str | None = None,
+        accept_schema: str | None = None,
         policy: MigrationPolicy | None = None,
     ) -> list[MigrationRecord]:
         if to is not None and target_version is not None and to != target_version:
@@ -433,13 +435,16 @@ class MigrationApp:
         self._require_write_pool(pool)
         migs = self._resolve_or_validate_migs(migrations, migrations_dir, "MigrationApp.upgrade()")
         verify_migration_chain(migs)
+        eff_pol = self._effective_policy(policy)
+        if accept_schema is not None:
+            eff_pol = replace(eff_pol, accept_schema=accept_schema)
         return await upgrade_schema(
             pool,
             migs,
             schema=schema or self.schema,
             tables=self._schema_source(),
             target_version=to if to is not None else target_version,
-            policy=self._effective_policy(policy),
+            policy=eff_pol,
         )
 
     async def plan_upgrade(

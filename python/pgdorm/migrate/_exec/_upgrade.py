@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
     CrossBoundaryFk,
-    DriftError,
-    DriftReport,
     HasSchemaAttr,
     HasTableAttr,
     HistoryDivergenceError,
@@ -18,9 +16,11 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
     parse_cross_boundary_fk_rows,
 )
+from pgdorm.migrate._exec._hash_mismatch import build_hash_mismatch_error
 from pgdorm.migrate._exec._ledger import (
     MigrationLease,
     _raise_if_active_running,
+    accept_migration_schema,
     maybe_cancel_reclaimed,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
@@ -169,6 +169,7 @@ async def _verify_before_hash(
     managed_schs: tuple[str, ...],
     tracked_roles: frozenset[str],
     required_extensions: frozenset[str] = frozenset(),
+    prior_migrations: Sequence[Migration] = (),
 ) -> None:
     if mig.before_snapshot_hash is None:
         return
@@ -181,18 +182,19 @@ async def _verify_before_hash(
         tracked_roles=tracked_roles,
     )
     _check_required_extensions(live_before.extensions, required_extensions)
+    if chain.accept_schema == mig.version:
+        return
     bh = live_before.canonical_hash()
     if mig.before_snapshot_hash != bh:
-        raise DriftError(
-            f"Snapshot hash mismatch before migration '{mig.version}': "
-            f"expected {mig.before_snapshot_hash[:12]}, got {bh[:12]}",
-            report=DriftReport(
-                schema=chain.prim,
-                items=(),
-                has_baseline=True,
-                recorded_hash=mig.before_snapshot_hash,
-                live_hash=bh,
-            ),
+        raise await build_hash_mismatch_error(
+            pool,
+            phase="before",
+            schema=chain.prim,
+            version=mig.version,
+            expected_hash=mig.before_snapshot_hash,
+            live_snap=live_before,
+            expected_migrations=prior_migrations,
+            applied=False,
         )
 
 
@@ -229,6 +231,7 @@ class _UpgradeChainCtx:
     exp_exts: tuple[str, ...]
     pol: MigrationPolicy
     failed_keys: frozenset[str] = frozenset()
+    accept_schema: str | None = None
 
 
 async def _fetch_history_and_live_fks(
@@ -284,15 +287,21 @@ def _failed_retry_keys(history: Sequence[MigrationRecord]) -> frozenset[str]:
     )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _SingleMigRunOpts:
+    parent_version: str | None = None
+    before_roles: frozenset[str] = frozenset()
+    after_roles: frozenset[str] = frozenset()
+    required_extensions: frozenset[str] = frozenset()
+    prior_migrations: tuple[Migration, ...] = ()
+    through_migrations: tuple[Migration, ...] = ()
+
+
 async def _apply_single_migration(
     pool: Pool,
     mig: Migration,
     chain: _UpgradeChainCtx,
-    *,
-    parent_version: str | None = None,
-    before_roles: frozenset[str],
-    after_roles: frozenset[str],
-    required_extensions: frozenset[str] = frozenset(),
+    opts: _SingleMigRunOpts,
 ) -> MigrationRecord:
     plan = compile_plan(
         mig.ops, schema=chain.prim, version=mig.version, title=mig.title, online=chain.pol.online
@@ -316,8 +325,9 @@ async def _apply_single_migration(
             mig,
             chain,
             managed_schs=managed_schs,
-            tracked_roles=before_roles,
-            required_extensions=required_extensions,
+            tracked_roles=opts.before_roles,
+            required_extensions=opts.required_extensions,
+            prior_migrations=opts.prior_migrations,
         )
     return await _run_compiled_plan(
         pool,
@@ -325,13 +335,15 @@ async def _apply_single_migration(
         mode=MigrationModeEnum.VERSIONED,
         policy=chain.pol,
         ctx=PlanRunContext(
-            parent_version=parent_version,
+            parent_version=opts.parent_version,
             after_hash_schemas=managed_schs,
             expected_after_hash=mig.after_snapshot_hash,
-            tracked_roles=after_roles,
-            managed_roles=tuple(sorted(after_roles)),
+            tracked_roles=opts.after_roles,
+            managed_roles=tuple(sorted(opts.after_roles)),
             already_applied_steps=already,
             managed_schemas=managed_schs,
+            expected_migrations=opts.through_migrations,
+            accept_schema=chain.accept_schema == mig.version,
         ),
     )
 
@@ -344,6 +356,26 @@ def _resolve_applied_record(
         return rec
     reps = migration_replaces(mig)
     return next((applied_by_ver[v] for v in reversed(reps) if v in applied_by_ver), None)
+
+
+async def _maybe_accept_existing(
+    pool: Pool,
+    mig: Migration,
+    chain: _UpgradeChainCtx,
+    rec_existing: MigrationRecord | None,
+    applied_records: list[MigrationRecord],
+) -> None:
+    if (
+        chain.accept_schema == mig.version
+        and rec_existing is not None
+        and rec_existing.snapshot_verified is False
+    ):
+        accepted = await accept_migration_schema(
+            pool,
+            rec_existing.migration_record_id,
+            detail=f"Accepted live schema state for migration '{mig.version}'",
+        )
+        applied_records.append(accepted)
 
 
 async def _apply_pending_chain(
@@ -385,6 +417,7 @@ async def _apply_pending_chain(
             verify_checksums=chain.pol.verify_checksums,
         ):
             rec_existing = _resolve_applied_record(mig, applied_by_ver)
+            await _maybe_accept_existing(pool, mig, chain, rec_existing, applied_records)
             active_roles = (
                 frozenset(rec_existing.managed_roles)
                 if rec_existing is not None and rec_existing.managed_roles is not None
@@ -405,10 +438,14 @@ async def _apply_pending_chain(
             pool,
             mig,
             chain,
-            parent_version=prev_parent,
-            before_roles=before_roles,
-            after_roles=after_roles,
-            required_extensions=req_exts,
+            _SingleMigRunOpts(
+                parent_version=prev_parent,
+                before_roles=before_roles,
+                after_roles=after_roles,
+                required_extensions=req_exts,
+                prior_migrations=tuple(migs[:idx]),
+                through_migrations=tuple(migs[: idx + 1]),
+            ),
         )
         applied_records.append(rec)
         prev_parent = rec.version
@@ -453,8 +490,12 @@ async def upgrade_schema(
         return []
 
     eff_target = to if to is not None else target_version
-    if eff_target is not None and eff_target not in {m.version for m in migs}:
+    mig_vers = {m.version for m in migs}
+    if eff_target is not None and eff_target not in mig_vers:
         raise MigrationError(f"Unknown target migration version {eff_target!r}")
+    eff_accept = pol.accept_schema
+    if eff_accept is not None and eff_accept not in mig_vers:
+        raise MigrationError(f"Unknown migration version for accept_schema: {eff_accept!r}")
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
     exp_exts = tuple(sorted({e.name if isinstance(e, NamedProto) else str(e) for e in t_exts}))
     chain = _UpgradeChainCtx(
@@ -467,6 +508,7 @@ async def upgrade_schema(
         exp_exts=exp_exts,
         pol=pol,
         failed_keys=_failed_retry_keys(history),
+        accept_schema=eff_accept,
     )
     return await _apply_pending_chain(
         pool, migs, chain, history=history, live_fks=live_fks, eff_target=eff_target

@@ -567,16 +567,17 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
     ctx = _mod("pgdorm.migrate._exec._policy").PlanRunContext(
         after_hash_schemas=("public",), expected_after_hash="0" * 64
     )
-    with pytest.raises(pgdm.DriftError, match="Snapshot hash mismatch"):
-        await runner_mod._finalize_after_hash(
-            _FakePool(pipe_results=[[], [], []], one_results=[None]),
-            plan,
-            rec_id=1,
-            t_start=0.0,
-            verified_after_hash=None,
-            ignore_tables=frozenset(),
-            ctx=ctx,
-        )
+    actual_h, drift_err, accept_note = await runner_mod._finalize_after_hash(
+        _FakePool(pipe_results=[[], [], []], one_results=[None]),
+        plan,
+        verified_after_hash=None,
+        ignore_tables=frozenset(),
+        ctx=ctx,
+    )
+    assert actual_h is not None
+    assert accept_note is None
+    assert isinstance(drift_err, pgdm.DriftError)
+    assert "Snapshot hash mismatch" in str(drift_err)
     await runner_mod._check_sync_drift(
         _FakePool(),
         (),

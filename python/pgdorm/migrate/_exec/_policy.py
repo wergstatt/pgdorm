@@ -65,6 +65,7 @@ class MigrationPolicy:
     allow_breaking: bool = False
     allow_drift: bool = False
     allow_newer_migrations: bool = False
+    accept_schema: str | None = None
     schemas: tuple[str, ...] = ()
     ignore_tables: frozenset[str] = field(default_factory=frozenset)
     lock_policy: LockPolicy = field(default_factory=LockPolicy)
@@ -131,6 +132,8 @@ class PlanRunContext:
     already_applied_steps: Mapping[StepKey, int] = _EMPTY_APPLIED_STEPS
     managed_schemas: tuple[str, ...] = ()
     known_live_indexes: frozenset[tuple[str, str]] | None = None
+    expected_migrations: tuple[object, ...] = ()
+    accept_schema: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

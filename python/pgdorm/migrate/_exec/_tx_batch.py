@@ -9,11 +9,10 @@ from dataclasses import dataclass
 from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog import (
-    DriftError,
-    DriftReport,
     MigrationError,
     MigrationLockError,
     MigrationStep,
+    SchemaSnapshot,
     introspect_schemas,
 )
 from pgdorm.migrate._exec._batch import (
@@ -21,6 +20,7 @@ from pgdorm.migrate._exec._batch import (
     execute_step,
     is_pipelineable_step,
 )
+from pgdorm.migrate._exec._hash_mismatch import build_hash_mismatch_error
 from pgdorm.migrate._exec._ledger import MigrationLease, lease_app_name
 from pgdorm.migrate._exec._ledger_models import (
     MigrationEventRecord,
@@ -53,6 +53,14 @@ class AfterHashCheck:
     expected_hash: str
     ignore_tables: frozenset[str] = frozenset()
     tracked_roles: frozenset[str] = frozenset()
+    expected_migrations: tuple[object, ...] = ()
+
+
+class _InTxHashMismatchError(Exception):
+    def __init__(self, live_snap: SchemaSnapshot, check: AfterHashCheck) -> None:
+        super().__init__(f"in-tx snapshot hash mismatch for {check.version}")
+        self.live_snap = live_snap
+        self.check = check
 
 
 class LeaseHeartbeat:
@@ -162,17 +170,7 @@ async def _verify_after_hash_in_tx(tx: Transaction, check: AfterHashCheck) -> st
     )
     actual_h = live_in_tx.canonical_hash()
     if check.expected_hash != actual_h:
-        raise DriftError(
-            f"Snapshot hash mismatch after migration '{check.version}': "
-            f"expected {check.expected_hash[:12]}, got {actual_h[:12]}",
-            report=DriftReport(
-                schema=check.schema,
-                items=(),
-                has_baseline=True,
-                recorded_hash=check.expected_hash,
-                live_hash=actual_h,
-            ),
-        )
+        raise _InTxHashMismatchError(live_in_tx, check)
     return actual_h
 
 
@@ -319,6 +317,20 @@ async def run_tx_step_group(
                 lock_policy=lock_policy,
                 managed_schemas=managed_schemas,
                 after_check=after_check,
+            )
+        except _InTxHashMismatchError as mismatch:
+            drift_err = await build_hash_mismatch_error(
+                pool,
+                phase="after",
+                schema=mismatch.check.schema,
+                version=mismatch.check.version,
+                expected_hash=mismatch.check.expected_hash,
+                live_snap=mismatch.live_snap,
+                expected_migrations=mismatch.check.expected_migrations,
+                applied=False,
+            )
+            await _record_and_raise_failure(
+                pool, rec_id, group_steps[-1], drift_err, is_lock_timeout=False
             )
         except (
             _SeqStepFailureError,

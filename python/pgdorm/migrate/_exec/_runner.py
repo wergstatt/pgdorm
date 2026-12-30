@@ -9,7 +9,6 @@ from dataclasses import replace
 from pgdorm.migrate._catalog import (
     DdlAction,
     DriftError,
-    DriftReport,
     MigrationPlan,
     MigrationStep,
     NamedProto,
@@ -22,11 +21,11 @@ from pgdorm.migrate._exec._batch import (
     _hoist_transactional_before_cic,
     execute_step,
 )
+from pgdorm.migrate._exec._hash_mismatch import build_hash_mismatch_error
 from pgdorm.migrate._exec._ledger import (
     LeaseOptions,
     MigrationLease,
     default_runner_id,
-    fail_migration,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
 from pgdorm.migrate._exec._ledger_queries import record_step_event
@@ -171,14 +170,12 @@ async def _finalize_after_hash(
     pool: Pool,
     plan: MigrationPlan,
     *,
-    rec_id: int,
-    t_start: float,
     verified_after_hash: str | None,
     ignore_tables: frozenset[str],
     ctx: PlanRunContext,
-) -> str | None:
+) -> tuple[str | None, DriftError | None, str | None]:
     if verified_after_hash is not None or not ctx.after_hash_schemas:
-        return verified_after_hash
+        return verified_after_hash, None, None
     live_after = await introspect_schemas(
         pool,
         ctx.after_hash_schemas,
@@ -188,23 +185,24 @@ async def _finalize_after_hash(
     )
     actual_h = live_after.canonical_hash()
     if ctx.expected_after_hash is not None and ctx.expected_after_hash != actual_h:
-        dur_ms = int((time.monotonic() - t_start) * 1000)
-        msg = (
-            f"Snapshot hash mismatch after migration '{plan.version}': "
-            f"expected {ctx.expected_after_hash[:12]}, got {actual_h[:12]}"
+        if ctx.accept_schema:
+            note = (
+                f"Accepted live schema hash {actual_h[:12]} "
+                f"(expected {ctx.expected_after_hash[:12]})"
+            )
+            return actual_h, None, note
+        drift_err = await build_hash_mismatch_error(
+            pool,
+            phase="after",
+            schema=plan.schema,
+            version=plan.version,
+            expected_hash=ctx.expected_after_hash,
+            live_snap=live_after,
+            expected_migrations=ctx.expected_migrations,
+            applied=True,
         )
-        await fail_migration(pool, rec_id, error_detail=msg, duration_ms=dur_ms)
-        raise DriftError(
-            msg,
-            report=DriftReport(
-                schema=plan.schema,
-                items=(),
-                has_baseline=True,
-                recorded_hash=ctx.expected_after_hash,
-                live_hash=actual_h,
-            ),
-        )
-    return actual_h
+        return actual_h, drift_err, None
+    return actual_h, None, None
 
 
 def _build_after_hash_check(
@@ -212,9 +210,15 @@ def _build_after_hash_check(
     ctx: PlanRunContext,
     ignore_tables: frozenset[str],
     *,
-    is_last: bool,
+    single_atomic_tx: bool,
 ) -> AfterHashCheck | None:
-    if not (is_last and ctx.expected_after_hash is not None and ctx.after_hash_schemas):
+    if not (
+        single_atomic_tx
+        and not ctx.accept_schema
+        and not ctx.already_applied_steps
+        and ctx.expected_after_hash is not None
+        and ctx.after_hash_schemas
+    ):
         return None
     return AfterHashCheck(
         schema=plan.schema,
@@ -223,6 +227,7 @@ def _build_after_hash_check(
         expected_hash=ctx.expected_after_hash,
         ignore_tables=ignore_tables,
         tracked_roles=ctx.tracked_roles,
+        expected_migrations=ctx.expected_migrations,
     )
 
 
@@ -261,7 +266,8 @@ async def _execute_step_groups(
     verified_after_hash: str | None = plan.after_snapshot_hash
     known_indexes = None if ctx.already_applied_steps else ctx.known_live_indexes
     seen_steps: dict[StepKey, int] = {}
-    for g_idx, (is_tx, group_steps) in enumerate(groups):
+    single_atomic_tx = len(groups) == 1 and groups[0][0]
+    for is_tx, group_steps in groups:
         hb.check_alive()
         pending = await _filter_pending_steps(
             pool, lease.rec_id, group_steps, ctx.already_applied_steps, seen_steps
@@ -269,7 +275,7 @@ async def _execute_step_groups(
         if not pending:
             continue
         after_chk = _build_after_hash_check(
-            plan, ctx, policy.ignore_tables, is_last=g_idx == len(groups) - 1
+            plan, ctx, policy.ignore_tables, single_atomic_tx=single_atomic_tx
         )
         if is_tx:
             chk_h = await run_tx_step_group(
@@ -337,11 +343,9 @@ async def _run_compiled_plan(
                 eff_managed=eff_managed,
                 ctx=run_ctx,
             )
-            after_hash = await _finalize_after_hash(
+            after_hash, post_drift_err, accept_note = await _finalize_after_hash(
                 pool,
                 plan,
-                rec_id=lease.rec_id,
-                t_start=t_start,
                 verified_after_hash=verified_after_hash,
                 ignore_tables=policy.ignore_tables,
                 ctx=run_ctx,
@@ -356,8 +360,18 @@ async def _run_compiled_plan(
         ACTIVE_MIGRATION_LEASE.reset(token)
 
     dur_ms = int((time.monotonic() - t_start) * 1000)
+    if post_drift_err is not None:
+        await lease.release(
+            pool,
+            after_snapshot_hash=after_hash,
+            duration_ms=dur_ms,
+            snapshot_verified=False,
+            error_detail=str(post_drift_err),
+        )
+        raise post_drift_err
+    done_detail = accept_note or orphaned_detail
     done = await lease.release(
-        pool, after_snapshot_hash=after_hash, duration_ms=dur_ms, detail=orphaned_detail
+        pool, after_snapshot_hash=after_hash, duration_ms=dur_ms, detail=done_detail
     )
     assert done is not None
     return done

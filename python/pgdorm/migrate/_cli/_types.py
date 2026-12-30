@@ -88,6 +88,7 @@ class RenderCmd:
 class UpgradeCmd:
     migrations_dir: Path | None = None
     target_version: str | None = None
+    accept_schema: str | None = None
     dry_run: bool = False
     check: bool = False
     sql: bool = False

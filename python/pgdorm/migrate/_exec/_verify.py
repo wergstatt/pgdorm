@@ -278,11 +278,22 @@ def _out_of_band_drift_items(
     live_hash: str,
     prim: str,
 ) -> tuple[DriftItem, ...]:
-    if (
-        applied is None
-        or applied.after_snapshot_hash is None
-        or applied.after_snapshot_hash == live_hash
-    ):
+    if applied is None:
+        return ()
+    if applied.snapshot_verified is False:
+        return (
+            DriftItem(
+                kind="schema_hash_unverified",
+                table="",
+                detail=(
+                    f"Migration '{applied.version}' was applied with an unverified schema hash "
+                    f"(live={live_hash[:12]}). Run 'pgdorm migration upgrade --accept-schema "
+                    f"{applied.version}' after reviewing differences."
+                ),
+                schema=prim,
+            ),
+        )
+    if applied.after_snapshot_hash is None or applied.after_snapshot_hash == live_hash:
         return ()
     return (
         DriftItem(

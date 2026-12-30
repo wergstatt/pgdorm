@@ -160,6 +160,7 @@ def format_record_dict(rec: MigrationRecord) -> dict[str, object]:
         "checksum": str(rec.checksum),
         "before_snapshot_hash": rec.before_snapshot_hash,
         "after_snapshot_hash": rec.after_snapshot_hash,
+        "snapshot_verified": rec.snapshot_verified,
     }
 
 
@@ -180,7 +181,8 @@ def format_history(
         mode = mode_map.get(int(rec.migration_mode_type_id), "?")
         status = status_map.get(int(rec.migration_status_type_id), "?")
         ck8 = str(rec.checksum)[:8]
-        lines.append(f"{rec.version}  {mode:<9}  {status:<7}  {ck8}  {rec.title}")
+        flag = " [unverified]" if rec.snapshot_verified is False else ""
+        lines.append(f"{rec.version}  {mode:<9}  {status:<7}  {ck8}  {rec.title}{flag}")
     return "\n".join(lines)
 
 

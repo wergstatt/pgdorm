@@ -45,7 +45,7 @@ from pgdorm.query import (
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
-_LEDGER_LAYOUT_VERSION = 7
+_LEDGER_LAYOUT_VERSION = 8
 _LEDGER_FINGERPRINT_CACHE: UUID | None = None
 _RECLAIM_DETAIL = "Migration lease expired and was reclaimed"
 _BOOTSTRAP_LOCK_KEY = "pgdorm:_pgdm_bootstrap"
@@ -438,13 +438,21 @@ async def complete_migration(
     snapshot: SchemaSnapshot | None = None,
     duration_ms: int | None = None,
     detail: str | None = None,
+    snapshot_verified: bool = True,
+    error_detail: str | None = None,
 ) -> MigrationRecord:
-    """Mark a RUNNING migration record `APPLIED` and append a `COMPLETE` audit event in 1 RTT."""
+    """Mark a RUNNING migration record `APPLIED` and append an audit event in 1 RTT."""
     eff_hash = (
         after_snapshot_hash
         if after_snapshot_hash is not None
         else (snapshot.canonical_hash() if snapshot is not None else None)
     )
+    ev_type = (
+        int(MigrationEventTypeEnum.COMPLETE)
+        if snapshot_verified
+        else int(MigrationEventTypeEnum.DRIFT)
+    )
+    ev_detail = detail if detail is not None else error_detail
     upd = (
         update(MigrationRecord)
         .set(
@@ -453,6 +461,8 @@ async def complete_migration(
             locked_by=None,
             lease_expires_at=None,
             duration_ms=duration_ms,
+            snapshot_verified=snapshot_verified,
+            error_detail=error_detail,
             **({"after_snapshot_hash": eff_hash} if eff_hash is not None else {}),
         )
         .where(
@@ -465,9 +475,9 @@ async def complete_migration(
         select(MigrationRecord)
         .columns(
             MigrationRecord.migration_record_id,
-            cast(lit(int(MigrationEventTypeEnum.COMPLETE)), Int4),
+            cast(lit(ev_type), Int4),
             cast(lit(duration_ms), Int4),
-            cast(lit(detail), "text", returns=str),
+            cast(lit(ev_detail), "text", returns=str),
         )
         .where(
             MigrationRecord.migration_record_id == migration_record_id,
@@ -487,6 +497,38 @@ async def complete_migration(
     if rec is None:
         raise MigrationLockError(
             f"Cannot complete migration record {migration_record_id}: lease no longer RUNNING"
+        )
+    return rec
+
+
+async def accept_migration_schema(
+    pool: Pool,
+    migration_record_id: int,
+    *,
+    detail: str,
+) -> MigrationRecord:
+    """Mark an unverified `APPLIED` migration record as verified after operator acceptance."""
+    upd = (
+        update(MigrationRecord)
+        .set(snapshot_verified=True, error_detail=None)
+        .where(
+            MigrationRecord.migration_record_id == migration_record_id,
+            MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED,
+        )
+        .returning(MigrationRecord)
+    )
+    ev_ins = insert(MigrationEventRecord).values(
+        migration_record_id=migration_record_id,
+        migration_event_type_id=int(MigrationEventTypeEnum.DRIFT),
+        detail=detail,
+    )
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        h_rec = pipe.add(upd)
+        pipe.add(ev_ins)
+    rec = h_rec.one_or_none()
+    if rec is None:
+        raise MigrationLockError(
+            f"Cannot accept schema for migration record {migration_record_id}: record not APPLIED"
         )
     return rec
 
@@ -626,8 +668,9 @@ class MigrationLease:
         error_detail: str | None = None,
         duration_ms: int | None = None,
         detail: str | None = None,
+        snapshot_verified: bool = True,
     ) -> MigrationRecord | None:
-        if error_detail is not None:
+        if error_detail is not None and snapshot_verified:
             return await fail_migration(
                 pool, self.rec_id, error_detail=error_detail, duration_ms=duration_ms
             )
@@ -637,6 +680,8 @@ class MigrationLease:
             after_snapshot_hash=after_snapshot_hash,
             duration_ms=duration_ms,
             detail=detail,
+            snapshot_verified=snapshot_verified,
+            error_detail=error_detail,
         )
 
 
