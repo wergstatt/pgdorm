@@ -58,7 +58,7 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
             "10 cursor pages x 50 rows via seek_after",
         ),
         "deep_join_graph": ("7. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
-        "nested_m2m_api": ("8. M:N Junction & Pydantic DTO", "200 stays + M:N companions -> DTO"),
+        "nested_m2m_api": ("8. M:N Junction & Pydantic DTO", "200 stays + M:N companions → DTO"),
         "distinct_on_latest": (
             "9. Latest per Group (DISTINCT ON)",
             "1,000 latest tariffs across 20,000 rows",
@@ -76,8 +76,8 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
             "1,000 UUID + TEXT[] + Pydantic JSONB rows",
         ),
         "work_queue_claim": ("16. SKIP LOCKED Job Queue Claim", "Claim 10 tasks in 1 writable CTE"),
-        "workflow_checkin": ("17. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
-        "workflow_escalation": ("18. Sequential Chain Escalation", "5 dependent hops -> write"),
+        "workflow_checkin": ("17. Check-In & Billing Workflow", "3 reads → billing → 6 writes"),
+        "workflow_escalation": ("18. Sequential Chain Escalation", "5 dependent hops → write"),
         "stream_export": ("19. Streaming Large Export", "Stream 100,000 rows in bounded memory"),
         "nested_top_n": ("20. 2-Level Nested Top-N", "50 guests x latest 3 bookings x 5 charges"),
     }
@@ -176,8 +176,8 @@ def build_bench_payload(data: dict[str, Any] | None = None) -> dict[str, dict[st
             payload[key] = {
                 **base,
                 "kind": "dual",
-                "left_heading": "Export (PG -> Polars)",
-                "right_heading": "Ingest (Polars -> PG)",
+                "left_heading": "Export (PG → Polars)",
+                "right_heading": "Ingest (Polars → PG)",
                 "left": dual["export"],
                 "right": dual["ingest"],
             }

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" role="img" aria-label="A Python IntEnum, the seeded species_type lookup table and the guest foreign key that references it">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" role="img" aria-label="A Python TypeTable, the seeded species_type lookup table and the guest foreign key that references it">
 <style>
 .d-bg{fill:var(--dorm-d-bg,#fffdf8)}.d-panel{fill:var(--dorm-d-panel,#efe9dc)}
 .d-stroke{stroke:var(--dorm-d-line,#ddd4c4);stroke-width:1.5;fill:none}
@@ -20,22 +20,22 @@
 <defs><marker id="type-table-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
 <rect width="760" height="270" class="d-bg"/>
 <text x="40" y="34" class="d-h" text-anchor="start">One enum, three layers that agree</text>
-<rect x="40" y="56" width="200" height="170" rx="10" class="d-box"/><text x="56" y="82" class="d-s" text-anchor="start">Python</text>
-<text x="56" y="106" class="d-m" text-anchor="start">class Species(IntEnum):</text>
-<text x="56" y="128" class="d-m" text-anchor="start">    SAVANNA = 1</text>
-<text x="56" y="150" class="d-m" text-anchor="start">    FOREST = 2</text>
-<text x="56" y="172" class="d-m" text-anchor="start">    PYGMY = 3</text>
-<text x="56" y="194" class="d-m" text-anchor="start">    MAMMOTH = 4</text>
-<rect x="290" y="56" width="190" height="170" rx="10" class="d-box"/><text x="306" y="82" class="d-s" text-anchor="start">species_type (seeded)</text>
-<rect x="306" y="94" width="158" height="24" rx="6" class="d-pbox"/><text x="318" y="111" class="d-m" text-anchor="start">1  savanna</text>
-<rect x="306" y="124" width="158" height="24" rx="6" class="d-pbox"/><text x="318" y="141" class="d-m" text-anchor="start">2  forest</text>
-<rect x="306" y="154" width="158" height="24" rx="6" class="d-pbox"/><text x="318" y="171" class="d-m" text-anchor="start">3  pygmy</text>
-<rect x="306" y="184" width="158" height="24" rx="6" class="d-pbox"/><text x="318" y="201" class="d-m" text-anchor="start">4  mammoth</text>
-<rect x="530" y="56" width="190" height="170" rx="10" class="d-box"/><text x="546" y="82" class="d-s" text-anchor="start">guest</text>
-<text x="546" y="112" class="d-m" text-anchor="start">guest_id  1</text>
-<text x="546" y="138" class="d-m" text-anchor="start">first_name  Bram</text>
-<text x="546" y="164" class="d-m" text-anchor="start">species  4 → FK</text>
-<path d="M244 140 L286 140" class="d-arrow d-sprim" marker-end="url(#type-table-a)"/>
-<path d="M526 166 L484 196" class="d-arrow d-sok" marker-end="url(#type-table-a)"/>
-<text x="380" y="252" class="d-s" text-anchor="middle">species = 7?  →  foreign key violation, rejected by PostgreSQL</text>
+<rect x="28" y="56" width="234" height="170" rx="10" class="d-box"/><text x="42" y="82" class="d-s" text-anchor="start">Python</text>
+<text x="42" y="106" class="d-m" text-anchor="start">class Species(pgd.TypeTable):</text>
+<text x="42" y="128" class="d-m" text-anchor="start">    SAVANNA = 1</text>
+<text x="42" y="150" class="d-m" text-anchor="start">    FOREST = 2</text>
+<text x="42" y="172" class="d-m" text-anchor="start">    PYGMY = 3</text>
+<text x="42" y="194" class="d-m" text-anchor="start">    MAMMOTH = 4</text>
+<rect x="302" y="56" width="184" height="170" rx="10" class="d-box"/><text x="316" y="82" class="d-s" text-anchor="start">species_type (seeded)</text>
+<rect x="316" y="94" width="156" height="24" rx="6" class="d-pbox"/><text x="328" y="111" class="d-m" text-anchor="start">1  savanna</text>
+<rect x="316" y="124" width="156" height="24" rx="6" class="d-pbox"/><text x="328" y="141" class="d-m" text-anchor="start">2  forest</text>
+<rect x="316" y="154" width="156" height="24" rx="6" class="d-pbox"/><text x="328" y="171" class="d-m" text-anchor="start">3  pygmy</text>
+<rect x="316" y="184" width="156" height="24" rx="6" class="d-pbox"/><text x="328" y="201" class="d-m" text-anchor="start">4  mammoth</text>
+<rect x="526" y="56" width="206" height="170" rx="10" class="d-box"/><text x="540" y="82" class="d-s" text-anchor="start">guest</text>
+<text x="540" y="112" class="d-m" text-anchor="start">guest_id  1</text>
+<text x="540" y="138" class="d-m" text-anchor="start">first_name  Bram</text>
+<text x="540" y="164" class="d-m" text-anchor="start">species_type_id 4 → FK</text>
+<path d="M266 140 L298 140" class="d-arrow d-sprim" marker-end="url(#type-table-a)"/>
+<path d="M522 166 L490 196" class="d-arrow d-sok" marker-end="url(#type-table-a)"/>
+<text x="380" y="252" class="d-s" text-anchor="middle">species_type_id = 7?  →  foreign key violation, rejected by PostgreSQL</text>
 </svg>

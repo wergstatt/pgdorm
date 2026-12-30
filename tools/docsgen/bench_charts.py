@@ -93,21 +93,23 @@ class ChartSpec:
 
 
 def _render_legend(
-    id_prefix: str, w: int, *, has_network: bool, labels: tuple[str, str, str] = _DEFAULT_LEGEND
+    id_prefix: str, *, has_network: bool, labels: tuple[str, str, str] = _DEFAULT_LEGEND
 ) -> list[str]:
-    lx = w - (248 if has_network else 172)
     h_url, d_url = f"url(#{id_prefix}-hatch-pgdorm)", f"url(#{id_prefix}-dots-pgdorm)"
-    out = [
-        f'<rect x="{lx}" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>',
-        f'<text x="{lx + 16}" y="48" class="b-s">{_esc(labels[0])}</text>',
-        f'<rect x="{lx + 62}" y="39" width="12" height="10" rx="2" fill="{h_url}"/>',
-        f'<text x="{lx + 78}" y="48" class="b-s">{_esc(labels[1])}</text>',
+    entries: list[tuple[str, str]] = [
+        ('class="b-pgdorm"', labels[0]),
+        (f'fill="{h_url}"', labels[1]),
     ]
     if has_network:
+        entries.append((f'fill="{d_url}"', labels[2]))
+    out: list[str] = []
+    cx = 20
+    for fill_attr, lbl in entries:
         out += [
-            f'<rect x="{lx + 148}" y="39" width="12" height="10" rx="2" fill="{d_url}"/>',
-            f'<text x="{lx + 164}" y="48" class="b-s">{_esc(labels[2])}</text>',
+            f'<rect x="{cx}" y="58" width="12" height="10" rx="2" {fill_attr}/>',
+            f'<text x="{cx + 16}" y="67" class="b-s">{_esc(lbl)}</text>',
         ]
+        cx += 16 + max(48, len(lbl) * 7 + 16)
     return out
 
 
@@ -172,14 +174,15 @@ def _chart_chrome(
     legend_labels: tuple[str, str, str] = _DEFAULT_LEGEND,
 ) -> list[str]:
     title, subtitle, prefix = header_info
+    divider_y = 78 if has_stacked else 60
     body = [
         f'<rect width="{w}" height="{h}" class="b-bg"/>',
         f'<text x="20" y="28" class="b-h">{_esc(title)}</text>',
         f'<text x="20" y="48" class="b-s">{_esc(subtitle)}</text>',
-        f'<line x1="20" y1="60" x2="{w - 20}" y2="60" class="b-line"/>',
     ]
     if has_stacked:
-        body.extend(_render_legend(prefix, w, has_network=has_net, labels=legend_labels))
+        body.extend(_render_legend(prefix, has_network=has_net, labels=legend_labels))
+    body.append(f'<line x1="20" y1="{divider_y}" x2="{w - 20}" y2="{divider_y}" class="b-line"/>')
     return body
 
 
@@ -206,7 +209,7 @@ def _row_label(x: int, mid_y: float, label: str, tone: str) -> str:
 def _val_svg(x: int, mid_y: float, text: str, *, show: bool, note: str = "") -> str:
     if not show:
         return ""
-    sub = f'<tspan class="b-sub">{escape(f"  ({note})")}</tspan>' if note else ""
+    sub = f'<tspan class="b-sub" dx="5">({escape(note)})</tspan>' if note else ""
     return f'<text x="{x}" y="{mid_y:.1f}" class="b-val">{escape(text)}{sub}</text>'
 
 
@@ -244,7 +247,7 @@ def _dual_layout(*, show_values: bool, has_stacked: bool) -> tuple[int, int, int
 def render_single_chart(spec: ChartSpec, rows: Sequence[BarRow]) -> str:
     has_net = any(r.network_value > 0.0 for r in rows)
     has_stacked = has_net or any(r.server_value > 0.0 for r in rows)
-    w, top, row_h, bar_h = 760, 72, 30, 18
+    w, top, row_h, bar_h = 760, (90 if has_stacked else 72), 30, 18
     bar_x, bar_w = (
         (166, 566) if not spec.show_values else ((162, 266) if has_stacked else (178, 340))
     )
@@ -299,7 +302,7 @@ def render_dual_chart(
     has_stacked = has_net or any(
         r.left_server_value > 0.0 or r.right_server_value > 0.0 for r in rows
     )
-    w, top, row_h, bar_h = 760, 92, 30, 18
+    w, top, row_h, bar_h = 760, (110 if has_stacked else 92), 30, 18
     lx, lw, rx, rw = _dual_layout(show_values=spec.show_values, has_stacked=has_stacked)
     use_grid = not spec.show_values and bool(spec.axis_unit)
     h = top + len(rows) * row_h + 34 + (18 if use_grid else 0)
@@ -313,11 +316,17 @@ def render_dual_chart(
     )
     defs = bar_patterns(spec.id_prefix, include_dots=has_net) if has_stacked else []
     body = _chart_chrome(
-        w, h, (spec.title, spec.subtitle, spec.id_prefix), has_stacked=has_stacked, has_net=has_net
+        w,
+        h,
+        (spec.title, spec.subtitle, spec.id_prefix),
+        has_stacked=has_stacked,
+        has_net=has_net,
+        legend_labels=spec.legend_labels,
     )
+    heading_y = 97 if has_stacked else 79
     body += [
-        f'<text x="{lx}" y="79" class="b-sh">{_esc(left_heading)}</text>',
-        f'<text x="{rx}" y="79" class="b-sh">{_esc(right_heading)}</text>',
+        f'<text x="{lx}" y="{heading_y}" class="b-sh">{_esc(left_heading)}</text>',
+        f'<text x="{rx}" y="{heading_y}" class="b-sh">{_esc(right_heading)}</text>',
     ]
     if use_grid:
         yb = top + len(rows) * row_h - 6
