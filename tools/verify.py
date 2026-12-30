@@ -7,6 +7,8 @@ Usage:
 """
 
 import contextlib
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -24,6 +26,71 @@ from cli_runner import run_typer_app
 from verify_tasks import SHARED_PG_TASKS, TaskSpec, build_tasks, filter_tasks, xdist_workers
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_CACHE_SKIP_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".jj",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+        "site",
+        "dist",
+    }
+)
+
+
+def _iter_input_files(root: Path, inputs: Sequence[str]) -> list[Path]:
+    found: list[Path] = []
+    for rel in inputs:
+        p = root / rel
+        if p.is_file():
+            found.append(p)
+        elif p.is_dir():
+            for child in p.rglob("*"):
+                if child.is_file() and not any(part in _CACHE_SKIP_DIRS for part in child.parts):
+                    found.append(child)
+    return sorted(set(found))
+
+
+def compute_task_fingerprint(root: Path, task: TaskSpec) -> str:
+    """Compute a deterministic input-file + command SHA-256 fingerprint for local skip caching."""
+    if not task.inputs:
+        return ""
+    h = hashlib.sha256()
+    h.update(
+        json.dumps(
+            {"cmd": list(task.cmd), "env": list(task.env_overrides)}, sort_keys=True
+        ).encode()
+    )
+    for p in _iter_input_files(root, task.inputs):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        rel = p.relative_to(root).as_posix()
+        h.update(f"\n{rel}:{st.st_size}:{st.st_mtime_ns}".encode())
+    return h.hexdigest()
+
+
+def _load_verify_cache(path: Path | None) -> dict[str, str]:
+    if path is None or not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+    except OSError, ValueError:
+        return {}
+
+
+def _save_verify_cache(path: Path | None, data: dict[str, str]) -> None:
+    if path is None:
+        return
+    with contextlib.suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+
 
 type TaskStatus = Literal["passed", "failed", "skipped"]
 
@@ -159,6 +226,37 @@ def _launch_ready(
     return used_weight
 
 
+def _wrap_cached_runner(
+    runner: TaskRunner, cache_data: dict[str, str], fps: dict[str, str]
+) -> TaskRunner:
+    def cached_runner(task: TaskSpec) -> TaskResult:
+        fp = fps.get(task.name, "")
+        if fp and cache_data.get(task.name) == fp:
+            return TaskResult(
+                name=task.name,
+                status="passed",
+                elapsed_s=0.0,
+                returncode=0,
+                output="cached (inputs unchanged)",
+            )
+        return runner(task)
+
+    return cached_runner
+
+
+def _prepare_dag_cache(
+    tasks: Sequence[TaskSpec],
+    runner: TaskRunner,
+    cache_path: Path | None,
+    repo_root: Path,
+) -> tuple[TaskRunner, dict[str, str], dict[str, str]]:
+    if cache_path is None:
+        return runner, {}, {}
+    cache_data = _load_verify_cache(cache_path)
+    fps = {t.name: compute_task_fingerprint(repo_root, t) for t in tasks if t.inputs}
+    return _wrap_cached_runner(runner, cache_data, fps), cache_data, fps
+
+
 def run_dag(
     tasks: Sequence[TaskSpec],
     *,
@@ -166,8 +264,11 @@ def run_dag(
     fail_fast: bool = False,
     runner: TaskRunner = _run_subprocess,
     on_result: Callable[[TaskResult], None] | None = None,
+    cache_path: Path | None = None,
+    repo_root: Path = REPO_ROOT,
 ) -> list[TaskResult]:
     _validate_dag(tasks)
+    eff_runner, cache_data, fps = _prepare_dag_cache(tasks, runner, cache_path, repo_root)
     pending: dict[str, TaskSpec] = {t.name: t for t in tasks}
     results: dict[str, TaskResult] = {}
     running: dict[Future[TaskResult], TaskSpec] = {}
@@ -177,6 +278,8 @@ def run_dag(
 
     def record(res: TaskResult) -> None:
         results[res.name] = res
+        if res.status == "passed" and (fp := fps.get(res.name)):
+            cache_data[res.name] = fp
         if on_result is not None:
             on_result(res)
 
@@ -184,7 +287,7 @@ def run_dag(
         while pending or running:
             _skip_blocked(pending, results, aborted, record)
             used_weight = _launch_ready(
-                pool, runner, pending, results, running, active_locks, used_weight, max_weight
+                pool, eff_runner, pending, results, running, active_locks, used_weight, max_weight
             )
             if not running:
                 break
@@ -197,11 +300,20 @@ def run_dag(
                 record(res)
                 aborted = aborted or (fail_fast and res.status == "failed")
 
+    _save_verify_cache(cache_path, cache_data)
     return [results[t.name] for t in tasks]
 
 
 def _print_result(res: TaskResult) -> None:
-    tag = {"passed": "PASS", "failed": "FAIL", "skipped": "SKIP"}[res.status]
+    tag = (
+        "CACH"
+        if res.status == "passed" and res.output == "cached (inputs unchanged)"
+        else {
+            "passed": "PASS",
+            "failed": "FAIL",
+            "skipped": "SKIP",
+        }[res.status]
+    )
     print(f"[{tag} {res.elapsed_s:5.1f}s] {res.name}", flush=True)
 
 
@@ -328,6 +440,9 @@ def _run_cli(
         str, typer.Option("--only", help="Comma-separated task names (pulls in deps).")
     ] = "",
     skip: Annotated[str, typer.Option("--skip", help="Comma-separated task names to omit.")] = "",
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Disable local input-hash task skip cache.")
+    ] = False,
 ) -> None:
     cpus = jobs if jobs > 0 else (os.cpu_count() or 4)
     only_set = {s.strip() for s in only.split(",") if s.strip()} or None
@@ -359,9 +474,15 @@ def _run_cli(
                 f"xdist=-n {xdist_workers(cpus)}, fail-slow={not fail_fast})...",
                 flush=True,
             )
+            use_cache = not no_cache and not os.environ.get("CI")
+            cache_file = (REPO_ROOT / ".pytest_cache" / "verify_cache.json") if use_cache else None
             t0 = time.monotonic()
             results = run_dag(
-                tasks, max_weight=max(3, cpus), fail_fast=fail_fast, on_result=_print_result
+                tasks,
+                max_weight=max(3, cpus),
+                fail_fast=fail_fast,
+                on_result=_print_result,
+                cache_path=cache_file,
             )
             rc = _print_summary(results, time.monotonic() - t0)
             if rc != 0:

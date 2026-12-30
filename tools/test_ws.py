@@ -17,6 +17,7 @@ def _make_source(root: Path) -> Path:
 
 def test_add_list_and_clean_workspaces(tmp_path: Path) -> None:
     src = _make_source(tmp_path)
+    (src / ".testmondata").write_bytes(b"recorded-testmon-db")
     base = tmp_path / "ws-base"
     commands: list[list[str]] = []
 
@@ -38,6 +39,7 @@ def test_add_list_and_clean_workspaces(tmp_path: Path) -> None:
     )
     assert target == (base / "alpha").resolve()
     assert target.is_dir()
+    assert (target / ".testmondata").read_bytes() == b"recorded-testmon-db"
     assert commands[0] == [
         "--no-pager",
         "workspace",

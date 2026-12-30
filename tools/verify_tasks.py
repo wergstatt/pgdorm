@@ -75,6 +75,7 @@ class TaskSpec:
     weight: int = 1
     lock_group: str | None = None
     env_overrides: tuple[tuple[str, str], ...] = ()
+    inputs: tuple[str, ...] = ()
 
 
 def xdist_workers(cpus: int) -> int:
@@ -91,16 +92,26 @@ def _fast_tasks() -> list[TaskSpec]:
         " && uv sync --dry-run --locked --no-install-project --no-build --all-groups"
     )
     return [
-        TaskSpec(name="ruff-check", cmd=(*uv, "ruff", "check", *ruff_dirs)),
-        TaskSpec(name="ruff-format", cmd=(*uv, "ruff", "format", "--check", *ruff_dirs)),
+        TaskSpec(
+            name="ruff-check",
+            cmd=(*uv, "ruff", "check", *ruff_dirs),
+            inputs=(*ruff_dirs, "pyproject.toml"),
+        ),
+        TaskSpec(
+            name="ruff-format",
+            cmd=(*uv, "ruff", "format", "--check", *ruff_dirs),
+            inputs=(*ruff_dirs, "pyproject.toml"),
+        ),
         TaskSpec(
             name="ty-check",
             cmd=(*uv, "ty", "check", "--error", "unused-ignore-comment", *TY_TARGETS),
             weight=2,
+            inputs=(*TY_TARGETS, "pyproject.toml"),
         ),
         TaskSpec(
             name="pyright-check",
             cmd=(*uv, "basedpyright", "examples", "tests/typing/test_pyright_surface.py"),
+            inputs=("python", "examples", "tests/typing/test_pyright_surface.py", "pyproject.toml"),
         ),
         TaskSpec(
             name="mypy-check",
@@ -112,14 +123,43 @@ def _fast_tasks() -> list[TaskSpec]:
                 "examples",
                 "tests/typing/test_pyright_surface.py",
             ),
+            inputs=("python", "examples", "tests/typing/test_pyright_surface.py", "pyproject.toml"),
         ),
-        TaskSpec(name="repo-hygiene", cmd=(*uv, "python", "tools/repo_hygiene.py")),
-        TaskSpec(name="repo-lint", cmd=(*uv, "python", "tools/repo_lint.py")),
-        TaskSpec(name="lockfiles-sync", cmd=("sh", "-c", lock_cmd)),
-        TaskSpec(name="release-tool-tests", cmd=(*uv, "pytest", *TOOL_TESTS)),
-        TaskSpec(name="examples-check", cmd=(*uv, "python", "examples/_tools.py", "check")),
-        TaskSpec(name="docsgen-check", cmd=(*uv, "python", "tools/docsgen", "check")),
-        TaskSpec(name="mkdocs-build", cmd=(*uv, "--group", "docs", "mkdocs", "build", "--strict")),
+        TaskSpec(
+            name="repo-hygiene",
+            cmd=(*uv, "python", "tools/repo_hygiene.py"),
+            inputs=("python", "tests", "examples", "tools", "bench", "docs", "pyproject.toml"),
+        ),
+        TaskSpec(
+            name="repo-lint",
+            cmd=(*uv, "python", "tools/repo_lint.py"),
+            inputs=("python", "tests", "examples", "tools", "bench", "pyproject.toml"),
+        ),
+        TaskSpec(
+            name="lockfiles-sync",
+            cmd=("sh", "-c", lock_cmd),
+            inputs=("pyproject.toml", "uv.lock"),
+        ),
+        TaskSpec(
+            name="release-tool-tests",
+            cmd=(*uv, "pytest", *TOOL_TESTS),
+            inputs=("tools", "pyproject.toml"),
+        ),
+        TaskSpec(
+            name="examples-check",
+            cmd=(*uv, "python", "examples/_tools.py", "check"),
+            inputs=("python", "examples"),
+        ),
+        TaskSpec(
+            name="docsgen-check",
+            cmd=(*uv, "python", "tools/docsgen", "check"),
+            inputs=("python", "examples", "docs", "tools/docsgen", "bench", "mkdocs.yml"),
+        ),
+        TaskSpec(
+            name="mkdocs-build",
+            cmd=(*uv, "--group", "docs", "mkdocs", "build", "--strict"),
+            inputs=("docs", "mkdocs.yml", "python"),
+        ),
     ]
 
 
@@ -400,6 +440,7 @@ def filter_tasks(
             weight=t.weight,
             lock_group=t.lock_group,
             env_overrides=t.env_overrides,
+            inputs=t.inputs,
         )
         for t in tasks
         if t.name in selected

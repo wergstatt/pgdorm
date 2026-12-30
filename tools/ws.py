@@ -70,7 +70,11 @@ def add_workspace(
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()
         raise RuntimeError(f"jj workspace add failed (exit {proc.returncode}): {detail}")
-    return target.resolve()
+    resolved_target = target.resolve()
+    testmon_src = jj_root / ".testmondata"
+    if testmon_src.is_file():
+        shutil.copy2(testmon_src, resolved_target / ".testmondata")
+    return resolved_target
 
 
 def list_workspaces(

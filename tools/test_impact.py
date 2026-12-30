@@ -1,134 +1,73 @@
-"""Unit tests for offline AST `tools/impact.py`."""
+"""Unit tests for local `pytest-testmon` inner-loop runner (`tools/impact.py`)."""
 
 from pathlib import Path
 
-from impact import _parse_diff_specs, compute_impact
+from impact import BLIND_SPOTS, _parse_jj_summary, build_commands, compute_impact
 
 
-def _seed_mini_workspace(tmp_path: Path) -> Path:
+def _seed_workspace(tmp_path: Path, *, with_testmon_db: bool) -> Path:
     (tmp_path / "python" / "pgdorm" / "query").mkdir(parents=True)
-    (tmp_path / "python" / "pgdorm" / "model").mkdir(parents=True)
-    (tmp_path / "tests" / "unit" / "query").mkdir(parents=True)
-    (tmp_path / "tests" / "unit" / "model").mkdir(parents=True)
-    (tmp_path / "tests" / "integration" / "crud").mkdir(parents=True)
+    (tmp_path / "tools").mkdir(parents=True)
     (tmp_path / "examples").mkdir(parents=True)
     (tmp_path / "docs" / "guide").mkdir(parents=True)
 
-    (tmp_path / "pyproject.toml").write_text(
-        '[tool.hatch.build.targets.wheel]\npackages = ["python/pgdorm"]\n',
-        encoding="utf-8",
-    )
-    (tmp_path / "python" / "pgdorm" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "python" / "pgdorm" / "model" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "python" / "pgdorm" / "query" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "python" / "pgdorm" / "model" / "_tables.py").write_text(
-        "class Table:\n    pass\n\n"
-        "class Guest(Table, schema='dorm'):\n"
-        "    guest_id: Col[int] = pk()\n"
-        "    email: Col[str] = col()\n",
-        encoding="utf-8",
-    )
     (tmp_path / "python" / "pgdorm" / "query" / "_select_cols.py").write_text(
-        "def emit_returning() -> str:\n"
-        "    return 'RETURNING'\n\n"
-        "def build_returning() -> str:\n"
-        "    return emit_returning()\n",
-        encoding="utf-8",
+        "def emit() -> str:\n    return 'x'\n", encoding="utf-8"
     )
-    (tmp_path / "tests" / "unit" / "query" / "test_query_compile.py").write_text(
-        "from pgdorm.query._select_cols import build_returning\n\n"
-        "def test_returning() -> None:\n"
-        "    assert build_returning()\n",
-        encoding="utf-8",
+    (tmp_path / "tools" / "ws.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "tools" / "test_ws.py").write_text(
+        "def test_ok() -> None:\n    pass\n", encoding="utf-8"
     )
-    (tmp_path / "tests" / "unit" / "model" / "test_enums.py").write_text(
-        "def test_unrelated() -> None:\n    assert True\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "tests" / "integration" / "crud" / "test_crud_verbs.py").write_text(
-        "from pgdorm.query._select_cols import build_returning\n\n"
-        "def test_live() -> None:\n"
-        "    assert build_returning()\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "examples" / "returning_demo.py").write_text(
-        "from pgdorm.query._select_cols import build_returning\n\n"
-        "def run() -> str:\n"
-        "    return build_returning()\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "docs" / "guide" / "queries.md").write_text(
-        "# Queries\n\nUses `build_returning`.\n",
-        encoding="utf-8",
-    )
+    (tmp_path / "examples" / "demo.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "docs" / "guide" / "queries.md").write_text("# Queries\n", encoding="utf-8")
+    if with_testmon_db:
+        (tmp_path / ".testmondata").write_bytes(b"sqlite-placeholder")
     return tmp_path
 
 
-def test_compute_impact_traces_python_unit_integration_and_docs(tmp_path: Path) -> None:
-    ws = _seed_mini_workspace(tmp_path)
-    report = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py"])
-
-    assert report.source == "offline"
-    assert report.py_unit_tests == ("tests/unit/query/test_query_compile.py",)
-    assert report.py_integration_tests == ("tests/integration/crud/test_crud_verbs.py",)
-    assert "tests/docs/test_examples.py -k returning_demo" in report.py_docs_tests
-    assert "tests/unit/model/test_enums.py" not in report.py_unit_tests
-    assert "tests/unit/query/test_query_compile.py::test_returning" in report.test_node_ids
-
-    rep_del = compute_impact(
-        ws,
-        files=[
-            "python/pgdorm/query/_select_cols.py",
-            "tests/unit/query/test_deleted.py",
-            "python/pgdorm/query/_deleted.py",
-        ],
+def test_compute_impact_and_command_ordering_with_testmon(tmp_path: Path) -> None:
+    ws = _seed_workspace(tmp_path, with_testmon_db=True)
+    report = compute_impact(
+        ws, files=["python/pgdorm/query/_select_cols.py", "docs/guide/queries.md"]
     )
-    assert "tests/unit/query/test_deleted.py" in rep_del.changed_files
-    assert "tests/unit/query/test_deleted.py" not in rep_del.py_unit_tests
-    assert "python/pgdorm/query/_deleted.py" not in rep_del.py_changed_code
+    assert report.has_testmon_db is True
+    assert report.source == "testmon"
+    assert report.py_changed_code == ("python/pgdorm/query/_select_cols.py",)
+    assert report.py_docs_tests == ("tests/docs/test_docsgen.py",)
+
+    cmds = build_commands(report, include_integration=True)
+    labels = [label for label, _, _ in cmds]
+    # Static checks first, then unit/arch/typing, then integration, then docs
+    assert labels == [
+        "ruff check (changed)",
+        "repo_lint",
+        "unit/arch/typing (testmon)",
+        "integration (testmon)",
+        "docs (tests/docs/test_docsgen.py)",
+    ]
+    unit_argv = cmds[2][1]
+    assert "--testmon-forceselect" in unit_argv
+    assert "--testmon-nocollect" in unit_argv
+    assert all("tmnet" not in arg for _, argv, _ in cmds for arg in argv)
 
 
-def test_compute_impact_by_symbol_and_docs_mapping(tmp_path: Path) -> None:
-    ws = _seed_mini_workspace(tmp_path)
-    by_sym = compute_impact(ws, symbols=["build_returning"])
-    assert by_sym.py_unit_tests == ("tests/unit/query/test_query_compile.py",)
-    assert by_sym.py_integration_tests == ("tests/integration/crud/test_crud_verbs.py",)
-
-    doc_rep = compute_impact(ws, files=["docs/guide/queries.md"])
-    assert doc_rep.py_docs_tests == ("tests/docs/test_docsgen.py",)
-
-
-def test_impact_diff_spans(tmp_path: Path) -> None:
-    ws = _seed_mini_workspace(tmp_path)
-    span_rep = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py:4-5"])
-    assert span_rep.changed_files == ("python/pgdorm/query/_select_cols.py",)
-    assert "build_returning" in span_rep.seed_symbols
-    assert "tests/unit/query/test_query_compile.py" in span_rep.py_unit_tests
-
-    diff_text = (
-        "--- a/python/a.py\n"
-        "+++ b/python/a.py\n"
-        "@@ -10,0 +11,2 @@\n"
-        "@@ -20,1 +22,0 @@\n"
-        "--- a/python/gone.py\n"
-        "+++ /dev/null\n"
+def test_fallback_without_testmondata_and_non_python_rules(tmp_path: Path) -> None:
+    ws = _seed_workspace(tmp_path, with_testmon_db=False)
+    report = compute_impact(
+        ws, files=["python/pgdorm/query/_select_cols.py", "tools/ws.py", "examples/demo.py"]
     )
-    assert _parse_diff_specs(diff_text) == ["python/a.py:11-12,~22", "python/gone.py"]
+    assert report.has_testmon_db is False
+    assert report.source == "full-fallback"
+    assert report.tool_tests == ("tools/test_ws.py",)
+    assert report.py_docs_tests == ("tests/docs/test_examples.py -k demo",)
+
+    cmds = build_commands(report, include_integration=False)
+    unit_step = next(argv for lbl, argv, _ in cmds if lbl.startswith("unit/arch/typing"))
+    assert "--testmon-forceselect" not in unit_step
+    assert len(BLIND_SPOTS) >= 3
+    assert "blind_spots" in report.to_dict()
 
 
-def test_compute_impact_follows_relative_imports(tmp_path: Path) -> None:
-    ws = _seed_mini_workspace(tmp_path)
-    (ws / "python" / "pgdorm" / "query" / "_rel_caller.py").write_text(
-        "from ._select_cols import emit_returning\n\n"
-        "def call_rel() -> str:\n"
-        "    return emit_returning()\n",
-        encoding="utf-8",
-    )
-    (ws / "tests" / "unit" / "query" / "test_rel_caller.py").write_text(
-        "from pgdorm.query._rel_caller import call_rel\n\n"
-        "def test_rel() -> None:\n"
-        "    assert call_rel()\n",
-        encoding="utf-8",
-    )
-    report = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py:1-2"])
-    assert "tests/unit/query/test_rel_caller.py" in report.py_unit_tests
+def test_parse_jj_summary_handles_modifies_and_renames() -> None:
+    out = "M python/a.py\nA tools/b.py\nR {old.py => new.py}\n"
+    assert _parse_jj_summary(out) == ["new.py", "python/a.py", "tools/b.py"]

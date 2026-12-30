@@ -10,6 +10,7 @@ __pycache__/
 .mypy_cache/
 .coverage
 .coverage.*
+.testmondata*
 htmlcov/
 coverage.xml
 junit-*.xml

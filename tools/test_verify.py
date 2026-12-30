@@ -142,6 +142,35 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     assert xdist_workers(4) == 2
     assert xdist_workers(8) == 4
     assert xdist_workers(32) == 8
+    assert by_name["release-tool-tests"].inputs == ("tools", "pyproject.toml")
+
+
+def test_verify_input_cache_skips_unchanged_and_reruns_on_change(tmp_path: Path) -> None:
+    (tmp_path / "tools").mkdir()
+    src = tmp_path / "tools" / "demo.py"
+    src.write_text("x = 1\n", encoding="utf-8")
+    cache_file = tmp_path / ".pytest_cache" / "verify_cache.json"
+    runs: list[str] = []
+
+    def runner(task: TaskSpec) -> TaskResult:
+        runs.append(task.name)
+        return TaskResult(name=task.name, status="passed", elapsed_s=0.05, returncode=0)
+
+    tasks = (TaskSpec(name="tool-check", cmd=("true",), inputs=("tools",)),)
+    r1 = run_dag(tasks, max_weight=2, runner=runner, cache_path=cache_file, repo_root=tmp_path)
+    assert runs == ["tool-check"]
+    assert r1[0].output == ""
+
+    # Second run with unchanged inputs skips execution via local cache
+    r2 = run_dag(tasks, max_weight=2, runner=runner, cache_path=cache_file, repo_root=tmp_path)
+    assert runs == ["tool-check"]
+    assert r2[0].output == "cached (inputs unchanged)"
+
+    # Modifying input file invalidates cache and re-runs
+    src.write_text("x = 222\n", encoding="utf-8")
+    r3 = run_dag(tasks, max_weight=2, runner=runner, cache_path=cache_file, repo_root=tmp_path)
+    assert runs == ["tool-check", "tool-check"]
+    assert r3[0].output == ""
 
 
 def _git(repo: Path, *args: str) -> str:
