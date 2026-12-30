@@ -25,6 +25,33 @@ from pgdorm.query._compile._sql_fmt import (
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
+def _wrap_nested_with_parts(
+    nested_cte_sql: str,
+    nested_parts: list[ProbeCtePart],
+    parts: list[ProbeCtePart],
+) -> None:
+    """Make nested `WithQuery` probe parts self-contained so inner CTEs never collide with outer."""
+    val_parts = [p for p in nested_parts if p.branch_indices]
+    if not val_parts:
+        return
+    helper_ctes = [p for p in nested_parts if not p.branch_indices]
+    cte_blocks = [nested_cte_sql]
+    for p in helper_ctes:
+        cte_blocks.append(f"{quote_ident(p.name)} AS (\n{p.sql}\n)")
+    for p in val_parts:
+        inner_blocks = [*cte_blocks, f"{quote_ident(p.name)} AS (\n{p.sql}\n)"]
+        wrapped_sql = "  " + indent_sql(
+            ",\n".join(inner_blocks) + f"\nSELECT {p.name}.b FROM {p.name}"
+        )
+        parts.append(
+            ProbeCtePart(
+                name=f"_cov_p{len(parts)}",
+                sql=wrapped_sql,
+                branch_indices=p.branch_indices,
+            )
+        )
+
+
 def _emit_query_probes(
     query: Executable[object],
     state: ProbeBuilderState,
@@ -37,6 +64,21 @@ def _emit_query_probes(
         emit_select_probes(query, state, writer, ctx, parts, render_subq)
     elif isinstance(query, SetOp):
         emit_setop_probes(query, state, writer, ctx, parts, render_subq)
+    elif isinstance(query, WithQuery):
+        nested_cte_sql, nested_parts = emit_with_and_body_probes(
+            query, state, writer, ctx, render_subq
+        )
+        if nested_cte_sql is not None:
+            _wrap_nested_with_parts(nested_cte_sql, nested_parts, parts)
+        else:
+            for sp in nested_parts:
+                parts.append(
+                    ProbeCtePart(
+                        name=f"_cov_p{len(parts)}",
+                        sql=sp.sql,
+                        branch_indices=sp.branch_indices,
+                    )
+                )
 
 
 def emit_setop_probes(

@@ -1,6 +1,6 @@
 """Core data types and shared state for pure-Python SQL AST branch coverage compilation."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 
@@ -47,11 +47,13 @@ class ProbeBuilderState:
     __slots__ = (
         "branches",
         "decision_counter",
+        "query_emitter",
         "safe_functions",
         "search_path",
         "shortcut_dml",
         "strict",
         "subq_counter",
+        "unprobeable_notes",
     )
 
     def __init__(
@@ -61,14 +63,21 @@ class ProbeBuilderState:
         strict: bool = False,
         safe_functions: frozenset[str] = frozenset(),
         shortcut_dml: bool = False,
+        query_emitter: Callable[..., None] | None = None,
     ) -> None:
         self.search_path = search_path
         self.strict = strict
         self.safe_functions = safe_functions
         self.shortcut_dml = shortcut_dml
+        self.query_emitter = query_emitter
         self.branches: list[BranchSpec] = []
         self.decision_counter = 0
         self.subq_counter = 0
+        self.unprobeable_notes: list[str] = []
+
+    def note_unprobeable(self, reason: str) -> None:
+        if reason not in self.unprobeable_notes:
+            self.unprobeable_notes.append(reason)
 
     def next_decision_id(self) -> int:
         did = self.decision_counter

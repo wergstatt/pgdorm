@@ -18,6 +18,7 @@ from pgdorm.query._ast import (
     InsertFromSelect,
     InsertMany,
     RecursiveCte,
+    Select,
     Update,
 )
 from pgdorm.query._clauses import quote_ident, quote_sql_str
@@ -39,6 +40,8 @@ from pgdorm.query._compile._coverage_joins import (
     wrap_array_cte,
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
+from pgdorm.query._compile._coverage_select import _full_from_clause, emit_select_probes
+from pgdorm.query._compile._coverage_subquery import emit_collected_subquery_probes
 from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
 from pgdorm.query._compile._row_extract import extract_row_dict
 from pgdorm.query._compile._sql_fmt import (
@@ -103,6 +106,37 @@ def _emit_dml_set_and_returning(
             extract_value_expr_branches(eff, env=env, guard_sql=where_guard)
 
 
+def _emit_dml_subqueries(
+    collected: list[tuple[ExprNode, str | None]],
+    outer_from: str,
+    *,
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+    parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
+) -> None:
+    if not collected:
+        return
+
+    def _emit_sub(sub: object, sp: list[ProbeCtePart]) -> None:
+        if isinstance(sub, Select):
+            emit_select_probes(sub, state, writer, ctx, sp, render_subq)
+        elif state.query_emitter is not None:
+            state.query_emitter(sub, state, writer, ctx, sp, render_subq)
+
+    emit_collected_subquery_probes(
+        collected,
+        outer_from,
+        state=state,
+        writer=writer,
+        ctx=ctx,
+        parts=parts,
+        emit_select_fn=_emit_sub,
+        from_builder=lambda s, sw: _full_from_clause(s, sw, render_subq),
+    )
+
+
 def emit_update_delete_probes(
     stmt: Update[object] | Delete[object],
     returning_items: tuple[object, ...],
@@ -110,6 +144,7 @@ def emit_update_delete_probes(
     writer: SqlWriter,
     ctx: NullContext,
     parts: list[ProbeCtePart],
+    render_subq: SubqRenderer | None = None,
 ) -> None:
     """Emit DML_MATCH/OPTIMISTIC_LOCK + WHERE + SET + post-mutation RETURNING probes."""
     verb = "UPDATE" if isinstance(stmt, Update) else "DELETE"
@@ -127,13 +162,24 @@ def emit_update_delete_probes(
         default_table=str(stmt.table.__pg_table__), extra_not_null=cte_nn or None
     )
     items: list[ProbeItem] = []
+    collected_subqs: list[tuple[ExprNode, str | None]] = []
+
+    def _hook(sq: ExprNode, g: str | None) -> None:
+        collected_subqs.append((sq, g))
+
     with writer.scope(qualify_cols=bool(extra_sources)) as w:
         from_parts = [
             w.format_table_ref(stmt.table),
             *(render_from_source(w, s) for s in extra_sources),
         ]
         from_sql = "\n  CROSS JOIN ".join(from_parts)
-        env = ExprExtractEnv(state=state, writer=w, ctx=dml_ctx, items=items)
+        env = ExprExtractEnv(
+            state=state,
+            writer=w,
+            ctx=dml_ctx,
+            items=items,
+            subq_hook=_hook if render_subq is not None else None,
+        )
         where_guard: str | None = None
         if stmt.where_preds:
             w_node = (
@@ -150,8 +196,18 @@ def emit_update_delete_probes(
             where_guard = f"({w.render_expr(w_node)}) IS TRUE"
 
         _emit_dml_set_and_returning(stmt, returning_items, env, where_guard)
-    if items:
-        parts.append(wrap_array_cte(len(parts), items, from_sql))
+        if items:
+            parts.append(wrap_array_cte(len(parts), items, from_sql))
+        if render_subq is not None:
+            _emit_dml_subqueries(
+                collected_subqs,
+                from_sql,
+                state=state,
+                writer=w,
+                ctx=dml_ctx,
+                parts=parts,
+                render_subq=render_subq,
+            )
 
 
 def _insert_source_cte_sql(
@@ -277,6 +333,7 @@ def _emit_on_conflict_part(
     writer: SqlWriter,
     ins_ctx: NullContext,
     parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
 ) -> None:
     oc = stmt.on_conflict
     if oc is None:
@@ -314,6 +371,11 @@ def _emit_on_conflict_part(
     ins_outcome = Outcome(
         name="inserted", sql=f"NOT ({conflict_cond})", description=f"{frag} inserted"
     )
+    collected_subqs: list[tuple[ExprNode, str | None]] = []
+
+    def _hook(sq: ExprNode, g: str | None) -> None:
+        collected_subqs.append((sq, g))
+
     if oc.kind == "update" and oc.update_where is not None:
         with writer.scope(qualify_cols=True) as w:
             upd_w_sql = w.render_expr(_rewrite_excluded_to_s(oc.update_where.node))
@@ -336,22 +398,32 @@ def _emit_on_conflict_part(
                     ),
                 ),
             )
-            env = ExprExtractEnv(state=state, writer=w, ctx=ins_ctx, items=items)
+            env = ExprExtractEnv(state=state, writer=w, ctx=ins_ctx, items=items, subq_hook=_hook)
             for _, val in oc.update_assignments:
                 if (node := as_expr_node(val)) is not None:
                     extract_value_expr_branches(
                         _rewrite_excluded_to_s(node), env=env, guard_sql=set_guard
                     )
-    else:
-        items = emit_decision_items(
-            state,
-            kind=SqlBranchKind.ON_CONFLICT_OUTCOME,
-            fragment=frag,
-            outcomes=(
-                ins_outcome,
-                Outcome(name="conflicted", sql=conflict_cond, description=f"{frag} conflicted"),
-            ),
-        )
+            parts.append(wrap_array_cte(len(parts), items, from_sql))
+            _emit_dml_subqueries(
+                collected_subqs,
+                from_sql,
+                state=state,
+                writer=w,
+                ctx=ins_ctx,
+                parts=parts,
+                render_subq=render_subq,
+            )
+            return
+    items = emit_decision_items(
+        state,
+        kind=SqlBranchKind.ON_CONFLICT_OUTCOME,
+        fragment=frag,
+        outcomes=(
+            ins_outcome,
+            Outcome(name="conflicted", sql=conflict_cond, description=f"{frag} conflicted"),
+        ),
+    )
     parts.append(wrap_array_cte(len(parts), items, from_sql))
 
 
@@ -364,23 +436,45 @@ def emit_insert_probes(
     parts: list[ProbeCtePart],
     render_subq: SubqRenderer,
 ) -> None:
-    """Emit ON CONFLICT (with intra-batch dedup + DO UPDATE WHERE) and RETURNING probes."""
+    """Emit FROM-SELECT, ON CONFLICT (with intra-batch dedup + DO UPDATE WHERE), and RETURNING."""
+    if (
+        isinstance(stmt, InsertFromSelect)
+        and stmt.from_select_query is not None
+        and state.query_emitter is not None
+    ):
+        state.query_emitter(stmt.from_select_query, state, writer, ctx, parts, render_subq)
     if stmt.on_conflict is None and not returning_items:
         return
     src_sql, src_cols = _insert_source_cte_sql(stmt, writer, render_subq)
     parts.append(ProbeCtePart(name="_cov_msrc_0", sql=src_sql, branch_indices=[]))
     tbl_name = str(stmt.table.__pg_meta__.table)
     ins_ctx = ctx.with_overrides(default_table=tbl_name, excluded_table=tbl_name)
-    _emit_on_conflict_part(stmt, src_cols, state, writer, ins_ctx, parts)
+    _emit_on_conflict_part(stmt, src_cols, state, writer, ins_ctx, parts, render_subq)
 
     if returning_items:
         ret_items: list[ProbeItem] = []
+        ret_subqs: list[tuple[ExprNode, str | None]] = []
+
+        def _ret_hook(sq: ExprNode, g: str | None) -> None:
+            ret_subqs.append((sq, g))
+
         with writer.scope(
             qualify_cols=False, alias_remap={tbl_name: "s"}, replace_remap=True
         ) as w_ret:
-            env = ExprExtractEnv(state=state, writer=w_ret, ctx=ins_ctx, items=ret_items)
+            env = ExprExtractEnv(
+                state=state, writer=w_ret, ctx=ins_ctx, items=ret_items, subq_hook=_ret_hook
+            )
             for item in returning_items:
                 if (node := as_expr_node(item)) is not None:
                     extract_value_expr_branches(node, env=env)
-        if ret_items:
-            parts.append(wrap_array_cte(len(parts), ret_items, "_cov_msrc_0 AS s"))
+            if ret_items:
+                parts.append(wrap_array_cte(len(parts), ret_items, "_cov_msrc_0 AS s"))
+            _emit_dml_subqueries(
+                ret_subqs,
+                "_cov_msrc_0 AS s",
+                state=state,
+                writer=w_ret,
+                ctx=ins_ctx,
+                parts=parts,
+                render_subq=render_subq,
+            )

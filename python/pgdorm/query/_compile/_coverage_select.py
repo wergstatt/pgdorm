@@ -524,6 +524,36 @@ def _emit_lateral_inner_probes(
                 parts=parts,
                 from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
             )
+        else:
+            state.note_unprobeable(f"lateral_subquery:{type(lat.source.query).__name__}")
+
+
+def _emit_select_subqueries(
+    collected_subqs: list[tuple[ExprNode, str | None]],
+    outer_from: str,
+    *,
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    sel_ctx: NullContext,
+    parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
+) -> None:
+    def _emit_sub(sub: object, sp: list[ProbeCtePart]) -> None:
+        if isinstance(sub, Select):
+            emit_select_probes(sub, state, writer, sel_ctx, sp, render_subq)
+        elif state.query_emitter is not None:
+            state.query_emitter(sub, state, writer, sel_ctx, sp, render_subq)
+
+    emit_collected_subquery_probes(
+        collected_subqs,
+        outer_from,
+        state=state,
+        writer=writer,
+        ctx=sel_ctx,
+        parts=parts,
+        emit_select_fn=_emit_sub,
+        from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+    )
 
 
 def emit_select_probes(
@@ -575,17 +605,14 @@ def emit_select_probes(
         )
         if collected_subqs:
             needs_lat = any(g is not None and "_cov_sq" in g for _, g in collected_subqs)
-            emit_collected_subquery_probes(
+            _emit_select_subqueries(
                 collected_subqs,
                 s2_from if needs_lat else base_from,
                 state=state,
                 writer=local_w,
-                ctx=sel_ctx,
+                sel_ctx=sel_ctx,
                 parts=parts,
-                emit_select_fn=lambda sub, sp: emit_select_probes(
-                    sub, state, local_w, sel_ctx, sp, render_subq
-                ),
-                from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+                render_subq=render_subq,
             )
         if has_group:
             emit_group_having_stage(stmt, state, local_w, sel_ctx, base_from, where_node, parts)

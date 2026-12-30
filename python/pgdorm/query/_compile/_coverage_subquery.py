@@ -11,7 +11,17 @@ from pgdorm.model import (
     InSubqueryNode,
     SubqueryNode,
 )
-from pgdorm.query._ast import Select, is_concrete_table, iter_expr_nodes, source_alias_name
+from pgdorm.query._ast import (
+    Cte,
+    Executable,
+    RecursiveCte,
+    Select,
+    SetOp,
+    WithQuery,
+    is_concrete_table,
+    iter_expr_nodes,
+    source_alias_name,
+)
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     sti_discriminator_predicate,
@@ -75,12 +85,55 @@ def _collect_select_col_tables(sel: Select[object], out: set[str]) -> None:
             _collect_col_tables(node, out)
 
 
+def _collect_query_col_tables(q: Executable[object], out: set[str]) -> None:
+    if isinstance(q, Select):
+        _collect_select_col_tables(q, out)
+    elif isinstance(q, SetOp):
+        _collect_query_col_tables(q.left, out)
+        _collect_query_col_tables(q.right, out)
+    elif isinstance(q, WithQuery):
+        cte_names = {c.name for c in q.ctes}
+        inner_refs: set[str] = set()
+        for c in q.ctes:
+            if isinstance(c, Cte):
+                _collect_query_col_tables(c.query, inner_refs)
+            elif isinstance(c, RecursiveCte):
+                _collect_query_col_tables(c.base, inner_refs)
+                _collect_query_col_tables(c.step, inner_refs)
+        _collect_query_col_tables(q.query, inner_refs)
+        out.update(inner_refs - cte_names)
+
+
+def _local_query_aliases(q: Executable[object]) -> set[str]:
+    if isinstance(q, Select):
+        return _local_select_aliases(q)
+    if isinstance(q, SetOp):
+        return _local_query_aliases(q.left) | _local_query_aliases(q.right)
+    if isinstance(q, WithQuery):
+        return {c.name for c in q.ctes} | _local_query_aliases(q.query)
+    return set()
+
+
 def is_correlated_select(sel: Select[object]) -> bool:
     """Return True if `sel` references any table alias outside its own FROM/JOIN scope."""
     local = _local_select_aliases(sel)
     refs: set[str] = set()
     _collect_select_col_tables(sel, refs)
     return bool(refs - local)
+
+
+def is_correlated_query(q: Executable[object]) -> bool:
+    """Return True if `q` (`Select`, `SetOp`, or `WithQuery`) references outer aliases."""
+    if isinstance(q, Select):
+        return is_correlated_select(q)
+    if isinstance(q, SetOp):
+        return is_correlated_query(q.left) or is_correlated_query(q.right)
+    if isinstance(q, WithQuery):
+        local = _local_query_aliases(q)
+        refs: set[str] = set()
+        _collect_query_col_tables(q, refs)
+        return bool(refs - local)
+    return False
 
 
 def _wrap_gated_part(part: ProbeCtePart, outer_from: str, outer_guard: str) -> ProbeCtePart:
@@ -243,6 +296,10 @@ def _emit_nested_corr_subqs(
             else None
         )
         if not isinstance(nested_payload, Select):
+            if isinstance(nested_payload, (SetOp, WithQuery)):
+                state.note_unprobeable(
+                    f"nested_correlated_subquery:{type(nested_payload).__name__}"
+                )
             continue
         eff_guard = (
             f"({corr_sql}) AND ({nested_guard})"
@@ -326,14 +383,14 @@ def emit_correlated_select_probe(
 
 
 def _emit_uncorrelated_subq(
-    payload: Select[object],
+    payload: Executable[object],
     outer_from: str,
     guard_sql: str | None,
     parts: list[ProbeCtePart],
-    emit_select_fn: Callable[[Select[object], list[ProbeCtePart]], None],
+    emit_fn: Callable[[Executable[object], list[ProbeCtePart]], None],
 ) -> None:
     sub_parts: list[ProbeCtePart] = []
-    emit_select_fn(payload, sub_parts)
+    emit_fn(payload, sub_parts)
     for sp in sub_parts:
         renamed = ProbeCtePart(
             name=f"_cov_p{len(parts)}", sql=sp.sql, branch_indices=sp.branch_indices
@@ -343,30 +400,22 @@ def _emit_uncorrelated_subq(
         parts.append(renamed)
 
 
-def emit_collected_subquery_probes(
-    collected: list[tuple[ExprNode, str | None]],
-    outer_from: str,
+def _dispatch_subquery_payload(
+    payload: object,
+    outer: tuple[str, str | None],
     *,
     state: ProbeBuilderState,
     writer: SqlWriter,
     ctx: NullContext,
     parts: list[ProbeCtePart],
-    emit_select_fn: Callable[[Select[object], list[ProbeCtePart]], None],
-    from_builder: Callable[[Select[object], SqlWriter], str],
+    cbs: tuple[
+        Callable[[Executable[object], list[ProbeCtePart]], None],
+        Callable[[Select[object], SqlWriter], str],
+    ],
 ) -> None:
-    """Emit inner-branch probes for subqueries encountered while scanning an outer SELECT."""
-    seen: set[int] = set()
-    for sq_node, guard_sql in collected:
-        if id(sq_node) in seen:
-            continue
-        seen.add(id(sq_node))
-        payload = (
-            sq_node.payload
-            if isinstance(sq_node, (ExistsNode, InSubqueryNode, SubqueryNode))
-            else None
-        )
-        if not isinstance(payload, Select):
-            continue
+    outer_from, guard_sql = outer
+    emit_select_fn, from_builder = cbs
+    if isinstance(payload, Select):
         if is_correlated_select(payload):
             emit_correlated_select_probe(
                 payload,
@@ -380,3 +429,39 @@ def emit_collected_subquery_probes(
             )
         else:
             _emit_uncorrelated_subq(payload, outer_from, guard_sql, parts, emit_select_fn)
+    elif isinstance(payload, (SetOp, WithQuery)):
+        if is_correlated_query(payload):
+            state.note_unprobeable(f"correlated_subquery:{type(payload).__name__}")
+        else:
+            _emit_uncorrelated_subq(payload, outer_from, guard_sql, parts, emit_select_fn)
+
+
+def emit_collected_subquery_probes(
+    collected: list[tuple[ExprNode, str | None]],
+    outer_from: str,
+    *,
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+    parts: list[ProbeCtePart],
+    emit_select_fn: Callable[[Executable[object], list[ProbeCtePart]], None],
+    from_builder: Callable[[Select[object], SqlWriter], str],
+) -> None:
+    """Emit inner-branch probes for subqueries encountered while scanning an outer query/DML."""
+    seen: set[int] = set()
+    cbs = (emit_select_fn, from_builder)
+    for sq_node, guard_sql in collected:
+        if id(sq_node) in seen:
+            continue
+        seen.add(id(sq_node))
+        if not isinstance(sq_node, (ExistsNode, InSubqueryNode, SubqueryNode)):
+            continue
+        _dispatch_subquery_payload(
+            sq_node.payload,
+            (outer_from, guard_sql),
+            state=state,
+            writer=writer,
+            ctx=ctx,
+            parts=parts,
+            cbs=cbs,
+        )

@@ -2,6 +2,7 @@
 
 from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, TableInfo
 from pgdorm.query._ast import (
+    AnyTableLike,
     Cte,
     CteRef,
     Merge,
@@ -53,7 +54,7 @@ def merge_alias_map(mrg: Merge[object, object]) -> dict[str, str]:
     return remap
 
 
-def merge_target_scope_preds(table: type[Table], *, unfiltered: bool) -> list[ExprBase]:
+def merge_target_scope_preds(table: AnyTableLike, *, unfiltered: bool) -> list[ExprBase]:
     """Return active STI discriminator and `__default_filter__` predicates for `table`."""
     out: list[ExprBase] = []
     if (sti_t := sti_discriminator_predicate(table)) is not None:

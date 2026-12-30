@@ -4,10 +4,27 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.model import ExprBase, ExprNode, TableInfo
-from pgdorm.query._ast import Merge, MergeWhenClause, ReadQuery, source_alias_name
+from pgdorm.model import ColNode, ExprBase, ExprNode, TableInfo
+from pgdorm.query._ast import (
+    Cte,
+    CteRef,
+    Merge,
+    MergeWhenClause,
+    ReadQuery,
+    RecursiveCte,
+    Select,
+    WriteCte,
+    infer_projected_cols,
+    is_concrete_table,
+    source_alias_name,
+    unwrap_table_cls,
+)
 from pgdorm.query._clauses import quote_ident
-from pgdorm.query._compile._compile_merge import merge_target_scope_preds, render_merge_using_rows
+from pgdorm.query._compile._compile_merge import (
+    merge_alias_map,
+    merge_target_scope_preds,
+    render_merge_using_rows,
+)
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -20,10 +37,11 @@ from pgdorm.query._compile._coverage_expr import (
 )
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
-    render_from_source,
     wrap_array_cte,
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
+from pgdorm.query._compile._coverage_select import _full_from_clause, emit_select_probes
+from pgdorm.query._compile._coverage_subquery import emit_collected_subquery_probes
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._sql_fmt import (
     Sql,
@@ -45,20 +63,38 @@ class _MergeLoopCtx:
 
 def _merge_source_cte(
     stmt: Merge[object, object], writer: SqlWriter, render_subq: SubqRenderer
-) -> tuple[str, str]:
+) -> tuple[str, tuple[str, ...]]:
     if stmt.source_rows:
-        row_cls = stmt.source_row_type or type(stmt.source_rows[0])
-        meta = TableInfo.try_of(row_cls)
-        src_alias = meta.table if meta is not None and meta.table else "s"
-        using_sql, _ = render_merge_using_rows(writer, stmt)
-        return render_sql_template(t"  SELECT * FROM {Sql(using_sql)}"), src_alias
+        using_sql, src_cols = render_merge_using_rows(writer, stmt)
+        return render_sql_template(t"  SELECT * FROM {Sql(using_sql)}"), src_cols
     if isinstance(stmt.source, ReadQuery):
-        return f"  {render_subq(writer, stmt.source, False)}", "s"
-    assert stmt.source is not None
-    src_sql = render_from_source(writer, stmt.source)
-    return render_sql_template(t"  SELECT * FROM {Sql(src_sql)} AS _ms"), source_alias_name(
-        stmt.source
-    )
+        return (
+            f"  {render_subq(writer, stmt.source, False)}",
+            tuple(infer_projected_cols(stmt.source).keys()),
+        )
+    if isinstance(stmt.source, (Cte, WriteCte, RecursiveCte, CteRef)):
+        mapped = writer.alias_remap.get(stmt.source.name) or stmt.source.name
+        return (
+            render_sql_template(t"  SELECT * FROM {Sql(quote_ident(mapped))} AS _ms"),
+            tuple(stmt.source._projected_cols.keys()),
+        )
+    assert stmt.source is not None and is_concrete_table(stmt.source)
+    src_tbl = unwrap_table_cls(stmt.source)
+    src_cols = tuple(src_tbl.__pg_meta__.columns.keys())
+    tbl_ref = writer.format_table_ref(src_tbl)
+    src_preds = merge_target_scope_preds(src_tbl, unfiltered=False)
+    if src_preds:
+        with writer.scope(
+            qualify_cols=False,
+            alias_remap={source_alias_name(stmt.source): "_ms"},
+            replace_remap=True,
+        ) as w_src:
+            where_sql = w_src.render_conjunction(src_preds)
+        return (
+            render_sql_template(t"  SELECT * FROM {Sql(tbl_ref)} AS _ms\n  WHERE {Sql(where_sql)}"),
+            src_cols,
+        )
+    return render_sql_template(t"  SELECT * FROM {Sql(tbl_ref)} AS _ms"), src_cols
 
 
 def _merge_on_and_key(
@@ -73,8 +109,7 @@ def _merge_on_and_key(
         else [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in stmt.on_pairs]
     )
     on_parts.extend(scope_preds)
-    key_col = default_key if stmt.on_pred is not None else stmt.on_pairs[0][0]
-    return w.render_conjunction(on_parts), key_col
+    return w.render_conjunction(on_parts), default_key
 
 
 def _match_base_cond(mk: str, mctx: _MergeLoopCtx) -> str:
@@ -85,10 +120,39 @@ def _match_base_cond(mk: str, mctx: _MergeLoopCtx) -> str:
     return f"(NOT ({mctx.s_marker}) AND {mctx.t_by_source_marker})"
 
 
+def _merge_update_subs(
+    stmt: Merge[object, object],
+    clause: MergeWhenClause,
+    source_cols: tuple[str, ...],
+) -> dict[str, ExprNode]:
+    subs: dict[str, ExprNode] = {}
+    if clause.by_name:
+        t_cols = stmt.table.__pg_meta__.columns
+        on_target_cols = {tc for tc, _ in stmt.on_pairs}
+        excl = set(clause.exclude)
+        for sc in source_cols:
+            if sc in on_target_cols or sc in excl or sc not in t_cols:
+                continue
+            col = t_cols[sc]
+            if (
+                col.generated is not None
+                or col.immutable
+                or col.is_discriminator
+                or col.is_created_at
+                or col.is_updated_at
+                or col.identity
+            ):
+                continue
+            subs[sc] = ColNode(table="s", name=sc, pg_type=col.pg_type)
+    subs.update(assignment_subs(clause.assignments, stmt.table))
+    return subs
+
+
 def _emit_merge_clause(
     stmt: Merge[object, object],
     idx: int,
     clause: MergeWhenClause,
+    source_cols: tuple[str, ...],
     mctx: _MergeLoopCtx,
 ) -> tuple[str, dict[str, ExprNode]] | None:
     mk = clause.match_kind
@@ -117,7 +181,7 @@ def _emit_merge_clause(
         extract_value_expr_branches(node, env=mctx.env, guard_sql=taken)
     if clause.action == "do_nothing":
         return None
-    subs = assignment_subs(clause.assignments, stmt.table) if clause.action == "update" else {}
+    subs = _merge_update_subs(stmt, clause, source_cols) if clause.action == "update" else {}
     return taken, subs
 
 
@@ -155,6 +219,47 @@ def _emit_merge_returning(
         extract_value_expr_branches(eff, env=env, guard_sql=active_guard)
 
 
+def _build_merge_probe_remap(stmt: Merge[object, object]) -> dict[str, str]:
+    remap = merge_alias_map(stmt)
+    if stmt.source_rows:
+        row_cls = stmt.source_row_type or type(stmt.source_rows[0])
+        meta = TableInfo.try_of(row_cls)
+        if meta is not None and meta.table and meta.table not in remap:
+            remap[meta.table] = "s"
+    return remap
+
+
+def _emit_merge_subqueries(
+    collected_subqs: list[tuple[ExprNode, str | None]],
+    from_sql: str,
+    *,
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    mrg_ctx: NullContext,
+    parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
+) -> None:
+    if not collected_subqs:
+        return
+
+    def _emit_sub(sub: object, sp: list[ProbeCtePart]) -> None:
+        if isinstance(sub, Select):
+            emit_select_probes(sub, state, writer, mrg_ctx, sp, render_subq)
+        elif state.query_emitter is not None:
+            state.query_emitter(sub, state, writer, mrg_ctx, sp, render_subq)
+
+    emit_collected_subquery_probes(
+        collected_subqs,
+        from_sql,
+        state=state,
+        writer=writer,
+        ctx=mrg_ctx,
+        parts=parts,
+        emit_select_fn=_emit_sub,
+        from_builder=lambda s, sw: _full_from_clause(s, sw, render_subq),
+    )
+
+
 def emit_merge_probes(
     stmt: Merge[object, object],
     returning_items: tuple[object, ...],
@@ -164,21 +269,25 @@ def emit_merge_probes(
     parts: list[ProbeCtePart],
     render_subq: SubqRenderer,
 ) -> None:
-    """Emit MERGE arm, fallthrough, SET expression, and post-update RETURNING probes."""
+    """Emit MERGE source, arm, fallthrough, SET expression, and post-update RETURNING probes."""
     if not stmt.when_clauses:
         return
-    src_cte_sql, src_alias = _merge_source_cte(stmt, writer, render_subq)
+    if isinstance(stmt.source, ReadQuery) and state.query_emitter is not None:
+        state.query_emitter(stmt.source, state, writer, ctx, parts, render_subq)
+    src_cte_sql, source_cols = _merge_source_cte(stmt, writer, render_subq)
     parts.append(ProbeCtePart(name="_cov_mgsrc_0", sql=src_cte_sql, branch_indices=[]))
 
-    tbl_name = str(stmt.table.__pg_table__)
     t_ref = writer.format_table_ref(stmt.table)
     has_by_source = any(c.match_kind == "not_matched_by_source" for c in stmt.when_clauses)
     join_kw = "FULL JOIN" if has_by_source else "LEFT JOIN"
     unfiltered = bool(stmt.unfiltered_reason)
     scope_preds = merge_target_scope_preds(stmt.table, unfiltered=unfiltered)
-    remap = {tbl_name: "t"}
-    if src_alias != tbl_name:
-        remap[src_alias] = "s"
+    remap = _build_merge_probe_remap(stmt)
+    collected_subqs: list[tuple[ExprNode, str | None]] = []
+
+    def _subq_hook(sq: ExprNode, g: str | None) -> None:
+        collected_subqs.append((sq, g))
+
     with writer.scope(
         qualify_cols=True, alias_remap=remap, replace_remap=True, unfiltered=unfiltered
     ) as w:
@@ -198,9 +307,8 @@ def emit_merge_probes(
         from_sql = f"{mg_src_from}\n  {join_kw} {t_ref} AS t ON {on_sql}"
 
         items: list[ProbeItem] = []
-        env = ExprExtractEnv(
-            state=state, writer=w, ctx=ctx.with_overrides(default_table="t"), items=items
-        )
+        mrg_ctx = ctx.with_overrides(default_table="t")
+        env = ExprExtractEnv(state=state, writer=w, ctx=mrg_ctx, items=items, subq_hook=_subq_hook)
         mctx = _MergeLoopCtx(
             did=state.next_decision_id(),
             s_marker=s_marker,
@@ -212,8 +320,17 @@ def emit_merge_probes(
         )
         action_guards: list[tuple[str, dict[str, ExprNode]]] = []
         for idx, clause in enumerate(stmt.when_clauses):
-            if (res := _emit_merge_clause(stmt, idx, clause, mctx)) is not None:
+            if (res := _emit_merge_clause(stmt, idx, clause, source_cols, mctx)) is not None:
                 action_guards.append(res)
         _emit_merge_fallthroughs(mctx)
         _emit_merge_returning(returning_items, action_guards, env)
-    parts.append(wrap_array_cte(len(parts), items, from_sql))
+        parts.append(wrap_array_cte(len(parts), items, from_sql))
+        _emit_merge_subqueries(
+            collected_subqs,
+            from_sql,
+            state=state,
+            writer=w,
+            mrg_ctx=mrg_ctx,
+            parts=parts,
+            render_subq=render_subq,
+        )

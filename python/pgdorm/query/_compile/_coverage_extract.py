@@ -36,7 +36,10 @@ from pgdorm.query._compile._coverage_merge import emit_merge_probes
 from pgdorm.query._compile._coverage_nullability import NullContext, infer_cte_not_null_cols
 from pgdorm.query._compile._coverage_safety import check_probe_safety
 from pgdorm.query._compile._coverage_select import ProbeCtePart
-from pgdorm.query._compile._coverage_setop_cte import emit_with_and_body_probes
+from pgdorm.query._compile._coverage_setop_cte import (
+    _emit_query_probes,
+    emit_with_and_body_probes,
+)
 from pgdorm.query._compile._coverage_types import PreparedProbe, ProbeBuilderState
 from pgdorm.query._compile._prepare import BoundQuery, PreparedQuery
 from pgdorm.query._compile._sql_fmt import format_cte_block
@@ -217,7 +220,9 @@ def _compile_dml_probe(
     parts_dml: list[ProbeCtePart] = []
     dml_body, user_cte_dml, dml_ctx = _prepare_dml_ctes(inner_stmt, state, writer, ctx, parts_dml)
     if isinstance(dml_body, (Update, Delete)):
-        emit_update_delete_probes(dml_body, ret_items, state, writer, dml_ctx, parts_dml)
+        emit_update_delete_probes(
+            dml_body, ret_items, state, writer, dml_ctx, parts_dml, _render_subquery_cb
+        )
     elif isinstance(dml_body, (Insert, InsertMany, InsertFromSelect)):
         emit_insert_probes(
             dml_body, ret_items, state, writer, dml_ctx, parts_dml, _render_subquery_cb
@@ -231,6 +236,7 @@ def _compile_dml_probe(
 
     probe_sql = _assemble_probe_sql(user_cte_dml, parts_dml)
     timing = "before_main" if probe_sql is not None or state.branches else None
+    unprobeable = "; ".join(state.unprobeable_notes) if state.unprobeable_notes else None
     return PreparedProbe(
         branches=tuple(state.branches),
         probe_sql=probe_sql,
@@ -238,6 +244,7 @@ def _compile_dml_probe(
         probe_param_types=tuple(writer.param_types),
         probe_param_oids=tuple(writer.param_oids),
         probe_timing=timing,
+        unprobeable_reason=unprobeable,
     )
 
 
@@ -274,6 +281,7 @@ def _compile_probe_for_stmt(
         strict=strict,
         safe_functions=safe_funcs,
         shortcut_dml=shortcut_dml,
+        query_emitter=_emit_query_probes,
     )
 
     assert stmt is not None
@@ -287,6 +295,7 @@ def _compile_probe_for_stmt(
         )
         probe_sql = _assemble_probe_sql(user_cte_sql, parts)
         timing = "read_only" if probe_sql is not None else None
+        unprobeable = "; ".join(state.unprobeable_notes) if state.unprobeable_notes else None
         return PreparedProbe(
             branches=tuple(state.branches),
             probe_sql=probe_sql,
@@ -294,6 +303,7 @@ def _compile_probe_for_stmt(
             probe_param_types=tuple(writer.param_types),
             probe_param_oids=tuple(writer.param_oids),
             probe_timing=timing,
+            unprobeable_reason=unprobeable,
         )
     return _compile_dml_probe(inner_stmt, ret_items, state, writer, ctx)
 
