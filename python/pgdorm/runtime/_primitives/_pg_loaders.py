@@ -352,7 +352,6 @@ def _decode_void(_data: object) -> None:
     return None
 
 
-
 def register_pgdorm_loaders(adapters: object) -> None:
     """Register thin PG 18/19 Loader overrides on a psycopg AdaptersMap."""
     psy_fallback_entries: tuple[tuple[int, Callable[[Buffer], object]], ...] = (

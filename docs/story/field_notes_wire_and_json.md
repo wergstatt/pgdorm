@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** We keep serializing rows into Python objects only to dump them right back to JSON. And the concierge desk wants full-text note search plus 1-RTT archival.
 >
-> **🦛 Otis (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, **Server JSON Aggregation** (`JsonMode.SERVER`, default) emits UTF-8 JSON straight from PostgreSQL with zero Python row objects, and **Client JSON Serialization** (`JsonMode.CLIENT`, opt-in) encodes decoded wire cells on the client when you need exact string-quoted `Decimal` precision.
+> **🦛 Otis (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, **Server JSON Aggregation** (`JsonMode.SERVER`, default) emits schema-compliant UTF-8 JSON straight from PostgreSQL with zero Python row objects, and **Client JSON Serialization** (`JsonMode.CLIENT`, opt-in) encodes decoded wire cells on the client when you want to offload JSON formatting CPU from PostgreSQL or run custom `TypeDecorator` transforms.
 
 ## 1. Direct Slot Hydration & Narrow DTOs
 
@@ -42,10 +42,10 @@ async def slot_hydration_and_compact_models(pool: pgd.Pool) -> None:
 
 When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just to call `json.dumps()` wastes both CPU and memory. `pgdorm` offers two 1-RTT JSON output paths:
 
-| Mode | Where JSON is built | Wire format | `NUMERIC` / `Decimal` | Best for |
+| Mode | Where JSON is built | Wire format | `Decimal`, `Range`, `timedelta`, `datetime` | Best for |
 | :--- | :--- | :--- | :--- | :--- |
-| `JsonMode.SERVER` (default) | **Server JSON Aggregation** in PostgreSQL (decorrelated CTE `coalesce(json_agg(json_build_object(...)), '[]'::json)`) | Single UTF-8 JSON bytes payload | JSON number (`95.0`) | Default for flat and nested `.include()` / `.into()` HTTP API payloads with minimal client CPU and peak heap |
-| `JsonMode.CLIENT` (opt-in) | **Client JSON Serialization** from decoded binary wire cells | Compact PG binary `DataRow` | Exact string-quoted (`"95.00"`) | Offloading serialization CPU from PostgreSQL; exact financial `Decimal` string precision or custom `TypeDecorator` transforms |
+| `JsonMode.SERVER` (default) | **Server JSON Aggregation** in PostgreSQL (decorrelated CTE `coalesce(json_agg(json_build_object(...)), '[]'::json)`) | Single UTF-8 JSON bytes payload | Canonical Pydantic JSON schema (`"95.00"`, `{"lower":…,"upper":…,"lower_inc":…,"upper_inc":…,"empty":…}`, ISO-8601 `"P1DT1M30S"`, UTC `Z`) | Default for flat and nested `.include()` / `.into()` HTTP API payloads with minimal client CPU and peak heap |
+| `JsonMode.CLIENT` (opt-in) | **Client JSON Serialization** from decoded binary wire cells | Compact PG binary `DataRow` | Identical canonical Pydantic JSON schema (round-trips via `TypeAdapter(T).validate_json(...)`) | Offloading serialization CPU from PostgreSQL or custom Python `TypeDecorator` transforms |
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
 ```python title="examples/wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
@@ -77,7 +77,7 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
 > [!TIP]
 > **Choosing between `mode="client"` and `mode="server"` — and nested graphs**
 >
-> `pool.json()` defaults to **`JsonMode.SERVER`**, compiling both flat queries and declarative `Select.include(...).into(Dto)` graphs (1:N, N:1, M:N `through=`, and multi-level nesting) into a decorrelated CTE pipeline (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(json_build_object(...)), '[]'::json) FROM _p LEFT JOIN _c0 ...`) that streams ready-to-send UTF-8 JSON bytes in **1 RTT** with zero Python object allocation (redacting `secret=True` columns on embedded tables to `"<redacted>"`). Pass `mode=pgd.enums.JsonMode.CLIENT` explicitly whenever you want to offload JSON formatting from PostgreSQL or preserve string-quoted `Decimal` precision on the client.
+> `pool.json()` defaults to **`JsonMode.SERVER`**, compiling both flat queries and declarative `Select.include(...).into(Dto)` graphs (1:N, N:1, M:N `through=`, and multi-level nesting) into a decorrelated CTE pipeline (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(json_build_object(...)), '[]'::json) FROM _p LEFT JOIN _c0 ...`) that streams ready-to-send UTF-8 JSON bytes in **1 RTT** with zero Python object allocation (redacting `secret=True` columns on embedded tables to `"<redacted>"`). Both `JsonMode.SERVER` and `JsonMode.CLIENT` emit the exact same canonical Pydantic-compatible JSON schema — string-quoted `Decimal`, structured `Range` objects, ISO-8601 `timedelta`, and session-independent UTC `Z` timestamps — while keeping the zero-cast `row_to_json(...)` fast path for tables with only integers, text, booleans, dates, and UUIDs. Pass `mode=pgd.enums.JsonMode.CLIENT` explicitly whenever you want to offload JSON formatting from PostgreSQL or run custom Python `TypeDecorator` transforms.
 
 ---
 

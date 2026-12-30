@@ -47,11 +47,11 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
         .order_by(GuestReview.guest_review_id.asc())
     )
 
-    # Client JSON Serialization (JsonMode.CLIENT, opt-in): binary wire cells, exact string Decimal.
+    # Client JSON Serialization (JsonMode.CLIENT, opt-in): binary wire cells -> canonical JSON.
     async with pool.trace() as tr_client:
         client_bytes = await pool.json(q, mode=pgd.enums.JsonMode.CLIENT)
 
-    # Server JSON Aggregation (JsonMode.SERVER, default): PG emits json_agg(row_to_json(..)).
+    # Server JSON Aggregation (JsonMode.SERVER, default): PG emits canonical schema-aligned JSON.
     async with pool.trace() as tr_server:
         server_bytes = await pool.json(q, mode=pgd.enums.JsonMode.SERVER)
 
@@ -61,7 +61,7 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
         f"client ({tr_client.rtts} RTT, score={client_first['score']!r}) vs "
         f"server ({tr_server.rtts} RTT, score={server_first['score']!r})"
     )
-    # => client (1 RTT, score='95.00') vs server (1 RTT, score=95.0)
+    # => client (1 RTT, score='95.00') vs server (1 RTT, score='95.00')
 
 
 async def concierge_search_and_archival(pool: pgd.Pool) -> None:

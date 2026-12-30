@@ -18,6 +18,7 @@ from tests.test_support.dorm import (
     Dormitory,
     Guest,
     Payment,
+    Region,
     Room,
     RoomCategoryType,
 )
@@ -107,12 +108,14 @@ def test_json_object_chunking_discriminators_and_key_maps() -> None:
     assert _cjo.model_json_key_map(_AliasedGuestDto) == {"email": "guest_email"}
     assert _cjo.model_json_key_map(_RoomBrief) == {}
 
-    # Secret & STI detection with include_secrets toggle
+    # Secret, STI & canonical type-format detection
     assert _cjo.table_has_secrets_or_sti(Payment, include_secrets=False) is True
     assert _cjo.table_has_secrets_or_sti(Payment, include_secrets=True) is True
     assert _cjo.table_has_secrets_or_sti(BankTransfer, include_secrets=False) is True
-    assert _cjo.table_has_secrets_or_sti(BankTransfer, include_secrets=True) is False
-    assert _cjo.table_has_secrets_or_sti(Dormitory, include_secrets=False) is False
+    # BankTransfer still has Decimal (amount) + timestamptz (paid_at), so it formats those cols
+    assert _cjo.table_has_secrets_or_sti(BankTransfer, include_secrets=True) is True
+    # Region has only int + str, so it stays on the row_to_json fast path
+    assert _cjo.table_has_secrets_or_sti(Region, include_secrets=False) is False
 
     # Stub table with __pg_variants__ and no discriminator column falls back cleanly
     from pgdorm.model import TableInfo
@@ -147,7 +150,8 @@ def test_flat_server_json_secrets_sti_aliases_and_dml_returning() -> None:
         .wrap_server_json(single=True, include_secrets=True)
         .sql
     )
-    assert "row_to_json(_pgdorm_j)" in bt_unredacted
+    assert "'<redacted>'" not in bt_unredacted
+    assert "'iban', _pgdorm_j.iban" in bt_unredacted
 
     # 3. Flat Select with explicit columns + secret + aliased exprs + non-col expr
     exp_q = pgd.select(BankTransfer).columns(
@@ -195,28 +199,13 @@ def test_flat_server_json_secrets_sti_aliases_and_dml_returning() -> None:
     assert "WITH _pgdorm_j AS (" in ins_bt_sql
     assert "'<redacted>'" in ins_bt_sql
 
-    # DML RETURNING non-secret table stays row_to_json
-    from datetime import date
-
-    ins_dorm_sql = (
-        pgd.compile(
-            pgd.insert(Dormitory)
-            .values(
-                Dormitory(
-                    code="X",
-                    name="X",
-                    city="L",
-                    country="PT",
-                    timezone="UTC",
-                    opened_on=date(2026, 1, 1),
-                )
-            )
-            .returning(Dormitory)
-        )
+    # DML RETURNING fast-path table (no secrets/Decimal/timestamptz/Range) stays row_to_json
+    ins_reg_sql = (
+        pgd.compile(pgd.insert(Region).values(Region(code="X", name="X")).returning(Region))
         .wrap_server_json(single=False)
         .sql
     )
-    assert "row_to_json(_pgdorm_j)" in ins_dorm_sql
+    assert "row_to_json(_pgdorm_j)" in ins_reg_sql
 
     # WithQuery wrapping flat Select with secret=True
     c = pgd.cte("c_bt", pgd.select(BankTransfer).columns(BankTransfer.payment_id))

@@ -467,12 +467,25 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         cols_pg,
         single=True,
     )
-    assert (
-        pg_json
-        == b'{"stay":"[2026-01-01,2026-01-05)","pt":"(1.5,2.5)","area":"((3.0,4.0),(1.0,2.0))"}'
+    assert pg_json == (
+        b'{"stay":{"lower":"2026-01-01","upper":"2026-01-05",'
+        b'"lower_inc":true,"upper_inc":false,"empty":false},'
+        b'"pt":"(1.5,2.5)","area":"((3.0,4.0),(1.0,2.0))"}'
     )
-    assert _hj._json_encode_default(Range(empty=True)) == "empty"
-    assert _hj._json_encode_default(Range(1, None, lower_inc=False, upper_inc=True)) == "(1,]"
+    assert _hj._json_encode_default(Range(empty=True)) == {
+        "lower": None,
+        "upper": None,
+        "lower_inc": False,
+        "upper_inc": False,
+        "empty": True,
+    }
+    assert _hj._json_encode_default(Range(1, None, lower_inc=False, upper_inc=True)) == {
+        "lower": 1,
+        "upper": None,
+        "lower_inc": False,
+        "upper_inc": True,
+        "empty": False,
+    }
 
     assert _hj._json_encode_default(Decimal("12.34")) == "12.34"
     assert _hj._json_encode_default(date(2026, 5, 1)) == "2026-05-01"
@@ -523,7 +536,10 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     for sample, expected_frag in (
         (Point(1.5, 2.5), b'"(1.5,2.5)"'),
         (Box(Point(3.0, 4.0), Point(1.0, 2.0)), b'"((3.0,4.0),(1.0,2.0))"'),
-        (Range(1, 5), b'"[1,5)"'),
+        (
+            Range(1, 5),
+            b'{"lower":1,"upper":5,"lower_inc":true,"upper_inc":false,"empty":false}',
+        ),
         (partial_card, b'{"payment_id":1,"payment_method_type_id":1}'),
     ):
         for dto_cls in (_ObjPyd, _ObjDc):

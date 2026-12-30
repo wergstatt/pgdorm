@@ -6,7 +6,7 @@ import json
 import sys
 import types
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from functools import lru_cache
@@ -48,9 +48,7 @@ class _JsonSerializerProto(Protocol):
 def _any_json_serializer() -> _JsonSerializerProto:
     from pydantic_core import SchemaSerializer, core_schema  # noqa: PLC0415
 
-    return SchemaSerializer(
-        core_schema.any_schema(), config=core_schema.CoreConfig(ser_json_timedelta="float")
-    )
+    return SchemaSerializer(core_schema.any_schema())
 
 
 @lru_cache(maxsize=512)
@@ -67,6 +65,12 @@ def _table_json_getters(
     )
 
 
+def _normalize_dt_utc(val: object) -> object:
+    if isinstance(val, datetime) and val.tzinfo is not None and val.tzinfo is not UTC:
+        return val.astimezone(UTC)
+    return val
+
+
 def _table_to_json_dict(
     obj: object, getters: tuple[tuple[str, Callable[[object], object], bool], ...]
 ) -> dict[str, object]:
@@ -76,32 +80,23 @@ def _table_to_json_dict(
             val = getter(obj)
         except AttributeError:
             continue
-        out[name] = "<redacted>" if (is_secret and val is not None) else val
+        out[name] = "<redacted>" if (is_secret and val is not None) else _normalize_dt_utc(val)
     return out
 
 
-def _format_range_json(val: Range[object]) -> str:
-    if val.empty:
-        return "empty"
-    lo_b = (
-        ""
-        if val.lower is None
-        else (
-            val.lower.isoformat()
-            if isinstance(val.lower, (datetime, date, time))
-            else str(val.lower)
-        )
-    )
-    hi_b = (
-        ""
-        if val.upper is None
-        else (
-            val.upper.isoformat()
-            if isinstance(val.upper, (datetime, date, time))
-            else str(val.upper)
-        )
-    )
-    return f"{'[' if val.lower_inc else '('}{lo_b},{hi_b}{']' if val.upper_inc else ')'}"
+def _format_range_json(val: Range[object]) -> dict[str, object]:
+    return {
+        "lower": _normalize_dt_utc(val.lower),
+        "upper": _normalize_dt_utc(val.upper),
+        "lower_inc": val.lower_inc,
+        "upper_inc": val.upper_inc,
+        "empty": val.empty,
+    }
+
+
+def _format_timedelta_iso8601(val: timedelta) -> str:
+    raw = _any_json_serializer().to_json(val, fallback=_json_encode_default)
+    return str(json.loads(raw))
 
 
 def _structured_to_json(obj: object) -> object | None:
@@ -119,13 +114,20 @@ def _structured_to_json(obj: object) -> object | None:
     return None
 
 
+def _format_temporal_json(obj: datetime | date | time | timedelta) -> str:
+    if isinstance(obj, datetime):
+        dt = obj.astimezone(UTC) if obj.tzinfo is not None else obj
+        return dt.isoformat().replace("+00:00", "Z") if dt.tzinfo is not None else dt.isoformat()
+    if isinstance(obj, timedelta):
+        return _format_timedelta_iso8601(obj)
+    return obj.isoformat()
+
+
 def _json_encode_default(obj: object) -> object:
     if isinstance(obj, _STR_JSON_TYPES):
         return str(obj)
-    if isinstance(obj, (datetime, date, time)):
-        return obj.isoformat()
-    if isinstance(obj, timedelta):
-        return obj.total_seconds()
+    if isinstance(obj, (datetime, date, time, timedelta)):
+        return _format_temporal_json(obj)
     if isinstance(obj, Enum):
         return obj.value
     if isinstance(obj, bytes):
@@ -162,9 +164,7 @@ def _get_dto_json_serializer(model_cls: type[object], *, single: bool) -> Callab
         schema: object = model_cls if single else types.GenericAlias(list, (model_cls,))
         dump = build_type_adapter(schema).dump_json
         return lambda obj: dump(obj, fallback=_json_encode_default)
-    ser_list = build_type_adapter(
-        types.GenericAlias(list, (model_cls,)), config={"ser_json_timedelta": "float"}
-    ).dump_json
+    ser_list = build_type_adapter(types.GenericAlias(list, (model_cls,))).dump_json
     if not single:
         return lambda obj: ser_list(obj, fallback=_json_encode_default)
     return lambda obj: ser_list([obj], fallback=_json_encode_default)[1:-1]

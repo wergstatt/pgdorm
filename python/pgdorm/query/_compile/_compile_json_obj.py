@@ -30,9 +30,12 @@ from pgdorm.query._clauses import (
     is_pydantic_row_model,
     quote_ident,
 )
+from pgdorm.query._compile._compile_json_types import (
+    col_needs_server_json_fmt,
+    format_server_json_col,
+)
 
 _PG_MAX_JSON_PAIRS = 50
-_REDACTED_SQL_LIT = "'<redacted>'"
 
 
 def sql_str_lit(text: str) -> str:
@@ -60,10 +63,8 @@ def build_json_object_sql(pairs: Sequence[tuple[str, str]]) -> str:
 
 
 def redact_col_expr(ref_sql: str, col: ColBase | None, *, include_secrets: bool) -> str:
-    """Emit SQL redaction `CASE` for `secret=True` columns unless `include_secrets=True`."""
-    if not include_secrets and col is not None and col.secret:
-        return f"CASE WHEN {ref_sql} IS NOT NULL THEN {_REDACTED_SQL_LIT} ELSE NULL END"
-    return ref_sql
+    """Emit SQL redaction and canonical JSON formatting for a projected column."""
+    return format_server_json_col(ref_sql, col, include_secrets=include_secrets)
 
 
 def model_json_key_map(model_cls: type[object]) -> dict[str, str]:
@@ -84,7 +85,7 @@ def _own_sti_variants(tbl: type[object]) -> Mapping[object, type[object]]:
 
 
 def table_has_secrets_or_sti(tbl: type[object], *, include_secrets: bool) -> bool:
-    """Return True if a Table requires explicit JSON columns (STI, optimistic_lock, or secrets)."""
+    """Return True if a Table needs explicit JSON columns (STI, lock, secrets, or formatting)."""
     if _own_sti_variants(tbl):
         return True
     meta = TableInfo.try_of(tbl)
@@ -92,9 +93,10 @@ def table_has_secrets_or_sti(tbl: type[object], *, include_secrets: bool) -> boo
         return False
     if meta.optimistic_lock:
         return True
-    if include_secrets:
-        return False
-    return any(col.secret for col in meta.columns.values())
+    for col in meta.columns.values():
+        if (not include_secrets and col.secret) or col_needs_server_json_fmt(col):
+            return True
+    return False
 
 
 def _find_disc_col_name(tbl: type[object]) -> str | None:
@@ -313,7 +315,9 @@ def _explicit_cols_flat_override(
     pairs: list[tuple[str, str]] = []
     for idx, item in enumerate(items):
         sql_name, col_obj = _resolve_proj_col(item, idx, src_tables)
-        if not include_secrets and col_obj is not None and col_obj.secret:
+        if (not include_secrets and col_obj is not None and col_obj.secret) or (
+            col_needs_server_json_fmt(col_obj)
+        ):
             needs_custom = True
         out_key = key_map.get(sql_name, sql_name)
         ref = f"_pgdorm_j.{quote_ident(sql_name)}"

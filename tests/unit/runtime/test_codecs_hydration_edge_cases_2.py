@@ -153,7 +153,7 @@ def test_hydrate_row_factory_and_oid_compat() -> None:
 
 
 def test_hydrate_json_default_encoders_and_dict_passthrough() -> None:
-    assert _hydrate._json_encode_default(timedelta(seconds=90)) == 90.0
+    assert _hydrate._json_encode_default(timedelta(seconds=90)) == "PT1M30S"
     assert _hydrate._json_encode_default(_Color.RED) == "red"
     assert _hydrate._json_encode_default(b"\xca\xfe") == "\\xcafe"
     assert _hydrate._json_encode_default(_DtoDc(a=1, b="x")) == {"a": 1, "b": "x"}
