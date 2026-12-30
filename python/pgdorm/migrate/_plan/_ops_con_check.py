@@ -1,11 +1,12 @@
 """CHECK, EXCLUDE, and TEMPORAL constraint addition operations."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
+    ConstraintPrecheckSpec,
     ExcludeSnapshot,
     MigrationHazard,
     MigrationStep,
@@ -71,7 +72,7 @@ class AddCheck(_TableOp):
             not_valid=two_phase,
             enforced=self.check.enforced,
         )
-        yield ctx.step(
+        add_step = ctx.step(
             add_ddl,
             f"Add check constraint {self.check.name} on {ctx.table}",
             lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
@@ -79,11 +80,28 @@ class AddCheck(_TableOp):
             retry_on_lock_timeout=two_phase,
         )
         if two_phase:
-            yield ctx.separate_step(
-                CompiledDdl.validate_constraint(ctx.schema, ctx.table, self.check.name),
-                f"Validate check constraint {self.check.name} on {ctx.table}",
-                op_kind="validate_constraint",
+            spec = ConstraintPrecheckSpec(
+                kind="check",
+                schema=ctx.schema,
+                table=ctx.table,
+                constraint_name=self.check.name,
+                check_expr_sql=self.check.expr_sql,
             )
+            yield replace(
+                add_step,
+                precheck=spec,
+                adds_constraint=(ctx.schema, ctx.table, self.check.name),
+            )
+            yield replace(
+                ctx.separate_step(
+                    CompiledDdl.validate_constraint(ctx.schema, ctx.table, self.check.name),
+                    f"Validate check constraint {self.check.name} on {ctx.table}",
+                    op_kind="validate_constraint",
+                ),
+                cleanup_constraint=(ctx.schema, ctx.table, self.check.name),
+            )
+            return
+        yield add_step
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)

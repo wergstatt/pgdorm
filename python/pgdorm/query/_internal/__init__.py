@@ -32,6 +32,7 @@ from pgdorm.query._compile import (
 )
 from pgdorm.query._compile import build_keyed_fixpoint_plan as build_keyed_fixpoint_plan
 from pgdorm.query._compile import compile_attach_partition as compile_attach_partition
+from pgdorm.query._compile import compile_constraint_precheck as compile_constraint_precheck
 from pgdorm.query._compile import compile_create_partition as compile_create_partition
 from pgdorm.query._compile import compile_detach_partition as compile_detach_partition
 from pgdorm.query._compile import compile_lock_table_batch as compile_lock_table_batch

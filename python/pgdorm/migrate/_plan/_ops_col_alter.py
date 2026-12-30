@@ -1,10 +1,10 @@
 """Column alteration migration operations (type, expression, default, NOT NULL)."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
-from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
+from pgdorm.migrate._catalog import ConstraintPrecheckSpec, MigrationHazard, MigrationStep
 from pgdorm.migrate._plan._op_base import (
     ColRef,
     OpContext,
@@ -63,17 +63,31 @@ class SetNotNull(_ColumnOp):
     def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         if ctx.online and not ctx.is_new_table:
             cname = self.constraint_name or f"{ctx.table}_{self.column}_not_null"
-            yield ctx.step(
-                CompiledDdl.set_not_null(
-                    ctx.schema, ctx.table, self.column, constraint_name=cname, not_valid=True
-                ),
-                f"Add NOT NULL NOT VALID on {ctx.table}.{self.column}",
-                hazard_level=HazardLevel.LOCK_SENSITIVE,
+            spec = ConstraintPrecheckSpec(
+                kind="not_null",
+                schema=ctx.schema,
+                table=ctx.table,
+                constraint_name=cname,
+                columns=(self.column,),
             )
-            yield ctx.separate_step(
-                CompiledDdl.validate_constraint(ctx.schema, ctx.table, cname),
-                f"Validate NOT NULL constraint {cname} on {ctx.table}",
-                op_kind="validate_constraint",
+            yield replace(
+                ctx.step(
+                    CompiledDdl.set_not_null(
+                        ctx.schema, ctx.table, self.column, constraint_name=cname, not_valid=True
+                    ),
+                    f"Add NOT NULL NOT VALID on {ctx.table}.{self.column}",
+                    hazard_level=HazardLevel.LOCK_SENSITIVE,
+                ),
+                precheck=spec,
+                adds_constraint=(ctx.schema, ctx.table, cname),
+            )
+            yield replace(
+                ctx.separate_step(
+                    CompiledDdl.validate_constraint(ctx.schema, ctx.table, cname),
+                    f"Validate NOT NULL constraint {cname} on {ctx.table}",
+                    op_kind="validate_constraint",
+                ),
+                cleanup_constraint=(ctx.schema, ctx.table, cname),
             )
             return
         yield ctx.step(

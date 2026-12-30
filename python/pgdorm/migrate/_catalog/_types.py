@@ -133,6 +133,21 @@ class MigrationHazard:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class ConstraintPrecheckSpec:
+    """Typed spec for pre-checking violating rows before adding a NOT VALID constraint."""
+
+    kind: str
+    schema: str
+    table: str
+    constraint_name: str
+    columns: tuple[str, ...] = ()
+    check_expr_sql: str | None = None
+    ref_schema: str | None = None
+    ref_table: str | None = None
+    ref_columns: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationStep:
     """Single compiled executable step inside a `MigrationPlan`."""
 
@@ -147,6 +162,9 @@ class MigrationStep:
     idempotent_if_exists: bool = False
     target_table: str | None = None
     target_schema: str | None = None
+    precheck: ConstraintPrecheckSpec | None = None
+    adds_constraint: tuple[str, str, str] | None = None
+    cleanup_constraint: tuple[str, str, str] | None = None
 
     @property
     def sql(self) -> str | None:

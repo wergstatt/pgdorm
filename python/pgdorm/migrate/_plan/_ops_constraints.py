@@ -1,10 +1,11 @@
 """Constraint addition migration operations (PK, FK, UNIQUE)."""
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import (
+    ConstraintPrecheckSpec,
     DdlAction,
     FkSnapshot,
     IndexSnapshot,
@@ -134,7 +135,7 @@ class AddForeignKey(_TableOp):
             ),
             not_valid=two_phase,
         )
-        yield ctx.step(
+        add_step = ctx.step(
             CompiledDdl.add_foreign_key(ctx.schema, ctx.table, fk_target),
             f"Add foreign key {self.fk.name} on {ctx.table}",
             lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
@@ -142,11 +143,35 @@ class AddForeignKey(_TableOp):
             retry_on_lock_timeout=two_phase,
         )
         if two_phase:
-            yield ctx.separate_step(
-                CompiledDdl.validate_constraint(ctx.schema, ctx.table, self.fk.name),
-                f"Validate foreign key {self.fk.name} on {ctx.table}",
-                op_kind="validate_constraint",
+            spec = (
+                None
+                if self.fk.period
+                else ConstraintPrecheckSpec(
+                    kind="foreign_key",
+                    schema=ctx.schema,
+                    table=ctx.table,
+                    constraint_name=self.fk.name,
+                    columns=self.fk.columns,
+                    ref_schema=fk_target.ref_schema,
+                    ref_table=self.fk.ref_table,
+                    ref_columns=self.fk.ref_columns,
+                )
             )
+            yield replace(
+                add_step,
+                precheck=spec,
+                adds_constraint=(ctx.schema, ctx.table, self.fk.name),
+            )
+            yield replace(
+                ctx.separate_step(
+                    CompiledDdl.validate_constraint(ctx.schema, ctx.table, self.fk.name),
+                    f"Validate foreign key {self.fk.name} on {ctx.table}",
+                    op_kind="validate_constraint",
+                ),
+                cleanup_constraint=(ctx.schema, ctx.table, self.fk.name),
+            )
+            return
+        yield add_step
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)

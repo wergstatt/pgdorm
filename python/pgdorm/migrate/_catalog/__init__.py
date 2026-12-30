@@ -92,6 +92,7 @@ from pgdorm.migrate._catalog._snap_schema import TableSnapshot as TableSnapshot
 from pgdorm.migrate._catalog._snap_serde import to_json_value as to_json_value
 from pgdorm.migrate._catalog._snapshots_hash import expand_privileges as expand_privileges
 from pgdorm.migrate._catalog._types import PGDORM_SCHEMA as PGDORM_SCHEMA
+from pgdorm.migrate._catalog._types import ConstraintPrecheckSpec as ConstraintPrecheckSpec
 from pgdorm.migrate._catalog._types import CreateIndexDdlSpec as CreateIndexDdlSpec
 from pgdorm.migrate._catalog._types import CrossBoundaryFk as CrossBoundaryFk
 from pgdorm.migrate._catalog._types import DdlAction as DdlAction

@@ -21,6 +21,11 @@ from pgdorm.migrate._exec._batch import (
     _hoist_transactional_before_cic,
     execute_step,
 )
+from pgdorm.migrate._exec._constraint_guard import (
+    maybe_cleanup_failed_validation,
+    run_group_prechecks,
+    track_added_constraints,
+)
 from pgdorm.migrate._exec._hash_mismatch import build_hash_mismatch_error
 from pgdorm.migrate._exec._ledger import (
     LeaseOptions,
@@ -146,12 +151,16 @@ async def _filter_pending_steps(
     group_steps: Sequence[tuple[int, MigrationStep]],
     already_applied: Mapping[StepKey, int],
     seen_steps: dict[StepKey, int],
+    *,
+    added_constraints: dict[tuple[str, str, str], MigrationStep] | None = None,
 ) -> list[tuple[int, MigrationStep]]:
     pending: list[tuple[int, MigrationStep]] = []
     for idx, step in group_steps:
         matched = _match_applied_step_key(step, already_applied, seen_steps)
         if matched is not None:
             seen_steps[matched] = seen_steps.get(matched, 0) + 1
+            if added_constraints is not None and step.adds_constraint is not None:
+                added_constraints[step.adds_constraint] = step
             await record_step_event(
                 pool,
                 StepRecordEvent(
@@ -254,6 +263,43 @@ def _format_orphaned_steps(
     return msg
 
 
+async def _run_tx_group_guarded(
+    pool: Pool,
+    plan: MigrationPlan,
+    rec_id: int,
+    pending: Sequence[tuple[int, MigrationStep]],
+    *,
+    lock_policy: LockPolicy,
+    managed_schemas: tuple[str, ...],
+    after_check: AfterHashCheck | None,
+    added_constraints: dict[tuple[str, str, str], MigrationStep],
+) -> str | None:
+    if not plan.atomic:
+        await run_group_prechecks(pool, plan, rec_id, pending)
+    try:
+        chk_h = await run_tx_step_group(
+            pool,
+            rec_id,
+            pending,
+            lock_policy=lock_policy,
+            managed_schemas=managed_schemas,
+            after_check=after_check,
+        )
+    except PostgresError as exc:
+        await maybe_cleanup_failed_validation(
+            pool,
+            plan,
+            rec_id,
+            pending,
+            exc,
+            added_constraints=added_constraints,
+            lock_policy=lock_policy,
+        )
+        raise
+    track_added_constraints(pending, added_constraints)
+    return chk_h
+
+
 async def _execute_step_groups(
     pool: Pool,
     plan: MigrationPlan,
@@ -268,11 +314,17 @@ async def _execute_step_groups(
     verified_after_hash: str | None = plan.after_snapshot_hash
     known_indexes = None if ctx.already_applied_steps else ctx.known_live_indexes
     seen_steps: dict[StepKey, int] = {}
+    added_constraints: dict[tuple[str, str, str], MigrationStep] = {}
     single_atomic_tx = len(groups) == 1 and groups[0][0]
     for is_tx, group_steps in groups:
         hb.check_alive()
         pending = await _filter_pending_steps(
-            pool, lease.rec_id, group_steps, ctx.already_applied_steps, seen_steps
+            pool,
+            lease.rec_id,
+            group_steps,
+            ctx.already_applied_steps,
+            seen_steps,
+            added_constraints=added_constraints,
         )
         if not pending:
             continue
@@ -280,13 +332,15 @@ async def _execute_step_groups(
             plan, ctx, policy.ignore_tables, single_atomic_tx=single_atomic_tx
         )
         if is_tx:
-            chk_h = await run_tx_step_group(
+            chk_h = await _run_tx_group_guarded(
                 pool,
+                plan,
                 lease.rec_id,
                 pending,
                 lock_policy=policy.lock_policy,
                 managed_schemas=eff_managed,
                 after_check=after_chk,
+                added_constraints=added_constraints,
             )
             if chk_h is not None:
                 verified_after_hash = chk_h

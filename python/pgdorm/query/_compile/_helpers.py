@@ -45,6 +45,13 @@ from pgdorm.query._compile._row_extract import (
     get_table_extract_meta,
 )
 from pgdorm.query._compile._shape_hash import compute_shape_hash
+from pgdorm.query._compile._sql_fmt import (
+    Ident,
+    QualIdent,
+    Sql,
+    SqlJoin,
+    render_sql_template,
+)
 
 
 def resolve_partition_target(
@@ -569,3 +576,59 @@ def prepare_copy_in(
         param_types=tuple(param_types),
         param_oids=tuple(param_oids),
     )
+
+
+def _fk_precheck_sql(
+    target: QualIdent,
+    columns: Sequence[str],
+    ref_schema: str | None,
+    ref_table: str | None,
+    ref_columns: Sequence[str],
+) -> str:
+    if not ref_table or not columns or len(columns) != len(ref_columns):
+        raise QueryBuildError("foreign_key precheck requires matching columns and ref_table")
+    non_null = SqlJoin(tuple(f"_s.{quote_ident(c)} IS NOT NULL" for c in columns), " AND ")
+    eq = SqlJoin(
+        tuple(
+            f"_r.{quote_ident(rc)} = _s.{quote_ident(c)}"
+            for c, rc in zip(columns, ref_columns, strict=True)
+        ),
+        " AND ",
+    )
+    ref_target = QualIdent(ref_schema, ref_table)
+    return render_sql_template(
+        t"SELECT 1 FROM {target} AS _s WHERE {non_null} "
+        t"AND NOT EXISTS (SELECT 1 FROM {ref_target} AS _r WHERE {eq}) LIMIT 1"
+    )
+
+
+def compile_constraint_precheck(
+    kind: str,
+    schema: str | None,
+    table: str,
+    *,
+    columns: Sequence[str] = (),
+    check_expr_sql: str | None = None,
+    ref_schema: str | None = None,
+    ref_table: str | None = None,
+    ref_columns: Sequence[str] = (),
+) -> CompiledQuery:
+    """Compile a `LIMIT 1` violating-row pre-check query for NOT NULL, CHECK, or FK constraints."""
+    target = QualIdent(schema, table)
+    if kind == "not_null":
+        if len(columns) != 1:
+            raise QueryBuildError("not_null precheck requires exactly one column")
+        sql = render_sql_template(
+            t"SELECT 1 FROM {target} WHERE {Ident(columns[0])} IS NULL LIMIT 1"
+        )
+    elif kind == "check":
+        if not check_expr_sql:
+            raise QueryBuildError("check precheck requires check_expr_sql")
+        sql = render_sql_template(
+            t"SELECT 1 FROM {target} WHERE NOT ({Sql(check_expr_sql)}) LIMIT 1"
+        )
+    elif kind == "foreign_key":
+        sql = _fk_precheck_sql(target, columns, ref_schema, ref_table, ref_columns)
+    else:
+        raise QueryBuildError(f"Unsupported constraint precheck kind: {kind!r}")
+    return CompiledQuery(sql=sql, params=(), op_tag="select", cacheable=False)
