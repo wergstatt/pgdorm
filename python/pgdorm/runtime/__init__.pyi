@@ -57,6 +57,9 @@ from pgdorm.runtime._primitives import (
     CheckViolationError as CheckViolationError,
 )
 from pgdorm.runtime._primitives import (
+    ConnectionLostError as ConnectionLostError,
+)
+from pgdorm.runtime._primitives import (
     DatumVersionMismatchError as DatumVersionMismatchError,
 )
 from pgdorm.runtime._primitives import (
@@ -269,6 +272,7 @@ __all__ = [
     "Channel",
     "CheckViolationError",
     "Connection",
+    "ConnectionLostError",
     "DatumVersionMismatchError",
     "DeadlockDetectedError",
     "DescribedColumn",

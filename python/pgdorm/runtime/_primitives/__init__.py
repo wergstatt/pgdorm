@@ -24,6 +24,7 @@ from pgdorm.runtime._primitives._engine import PoolEngine as PoolEngine
 from pgdorm.runtime._primitives._engine import format_search_path as format_search_path
 from pgdorm.runtime._primitives._errors import AdminShutdownError as AdminShutdownError
 from pgdorm.runtime._primitives._errors import CheckViolationError as CheckViolationError
+from pgdorm.runtime._primitives._errors import ConnectionLostError as ConnectionLostError
 from pgdorm.runtime._primitives._errors import (
     DatumVersionMismatchError as DatumVersionMismatchError,
 )

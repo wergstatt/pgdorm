@@ -379,7 +379,15 @@ class DeadlockDetectedError(RetryablePgError):
     """SQLSTATE 40P01 — deadlock_detected."""
 
 
-class AdminShutdownError(PostgresError):
+class ConnectionLostError(PgdormError):
+    """Base error for lost database connections (`WireTransportError` and `AdminShutdownError`).
+
+    Includes `OutcomeUnknownError` when a drop happened mid-COMMIT; check `OutcomeUnknownError`
+    first and only retry idempotent work.
+    """
+
+
+class AdminShutdownError(PostgresError, ConnectionLostError):
     """SQLSTATE 57P01/57P02/57P03 — admin_shutdown / crash_shutdown / cannot_connect_now."""
 
 
@@ -423,7 +431,7 @@ class TooManyRequestsError(PgdormError, RuntimeError):
     """Raised when waiters exceed PoolConfig.max_waiting."""
 
 
-class WireTransportError(PgdormError, RuntimeError):
+class WireTransportError(ConnectionLostError, RuntimeError):
     """Raised on invalid DSN, TLS handshake failure, or broken TCP/wire transport."""
 
 

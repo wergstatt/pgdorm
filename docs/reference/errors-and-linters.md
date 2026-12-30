@@ -22,9 +22,12 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for 
 | `InsufficientPrivilegeError` | `PostgresError` | `42501` | No |
 | `InFailedSqlTransactionError` | `PostgresError` | `25P02` | No (rollback / savepoint) |
 | `DatumVersionMismatchError` | `PostgresError` | `22P07` (`datum_version_mismatch`) | No |
-| `AdminShutdownError` | `PostgresError` | `57P01`, `57P02`, `57P03` | Reconnect / retry |
-| `WireTimeoutError` | `PgdormError`, `TimeoutError` | Wire / statement deadline exceeded | Only for read-only / idempotent ops |
-| `OutcomeUnknownError` | `PgdormError`, `RuntimeError` | Transport drop after sending `COMMIT` / write | Inspect DB state before retrying |
+| `ConnectionLostError` | `PgdormError` | Lost connection (`WireTransportError` or `AdminShutdownError`) | Only for read-only / idempotent ops (check `OutcomeUnknownError` first) |
+| `AdminShutdownError` | `PostgresError`, `ConnectionLostError` | `57P01`, `57P02`, `57P03` | Reconnect / retry idempotent ops |
+| `WireTransportError` | `ConnectionLostError`, `RuntimeError` | Invalid DSN, TLS failure, or broken TCP/wire connection | Only for read-only / idempotent ops |
+| `WireTimeoutError` | `WireTransportError`, `TimeoutError` | Wire / statement deadline exceeded | Only for read-only / idempotent ops |
+| `PoolTimeoutError` | `PgdormError`, `TimeoutError` | Pool connection acquire timeout (`acquire_timeout`) | Backoff & retry |
+| `OutcomeUnknownError` | `WireTransportError` | Transport drop after sending `COMMIT` / write | Inspect DB state before retrying |
 | `OnCommitError` | `PgdormError`, `ExceptionGroup` | One or more `tx.on_commit(...)` hooks failed after commit | No (DB commit already succeeded) |
 | `TooManyRequestsError` | `PgdormError`, `RuntimeError` | Pool wait queue full (`max_waiting`) | Backoff & retry |
 | `SubtransactionLimitError` | `PgdormError`, `RuntimeError` | Client/runtime savepoint guard (`max_savepoints`) | No |
@@ -255,12 +258,33 @@ Inherits from `PgdormError` and `TimeoutError`. Raised when a PostgreSQL wire ro
 
 Inherits from `WireTimeoutError` (`PgdormError`, `TimeoutError`). Raised when a client-side `TxOptions(timeout=...)` wall-clock transaction deadline expires before an operation or commit completes; the underlying connection is poisoned and discarded on exit.
 
+### `ConnectionLostError` {#ConnectionLostError}
+
+<!-- dorm:sig pgdorm.errors:ConnectionLostError -->
+<!-- /dorm:sig -->
+
+Public base class covering both client-side transport drops (`WireTransportError`, including `OutcomeUnknownError` and `WireTimeoutError`) and server-side shutdowns (`AdminShutdownError`: `57P01`/`57P02`/`57P03`). Catch `OutcomeUnknownError` **before** `ConnectionLostError` and only replay **idempotent** operations automatically.
+
+### `WireTransportError` {#WireTransportError}
+
+<!-- dorm:sig pgdorm.errors:WireTransportError -->
+<!-- /dorm:sig -->
+
+Inherits from `ConnectionLostError` and `RuntimeError`. Raised when a TCP/Unix socket drops, TLS negotiation fails, or a DSN cannot connect.
+
+### `PoolTimeoutError` {#PoolTimeoutError}
+
+<!-- dorm:sig pgdorm.errors:PoolTimeoutError -->
+<!-- /dorm:sig -->
+
+Inherits from `PgdormError` and `TimeoutError`. Raised when waiting for an available connection exceeds `PoolConfig.acquire_timeout`.
+
 ### `OutcomeUnknownError` {#OutcomeUnknownError}
 
 <!-- dorm:sig pgdorm.errors:OutcomeUnknownError -->
 <!-- /dorm:sig -->
 
-Inherits from `PgdormError` and `RuntimeError`. Raised when a transport failure occurs after `COMMIT` (or a non-idempotent write) was already transmitted to PostgreSQL so the caller can reconcile state instead of silently replaying the write.
+Inherits from `WireTransportError` (`ConnectionLostError`, `RuntimeError`). Raised when a transport failure occurs after `COMMIT` (or a non-idempotent write) was already transmitted to PostgreSQL so the caller can reconcile state instead of silently replaying the write.
 
 ### `OnCommitError` {#OnCommitError}
 
@@ -268,3 +292,20 @@ Inherits from `PgdormError` and `RuntimeError`. Raised when a transport failure 
 <!-- /dorm:sig -->
 
 Inherits from `PgdormError` and `ExceptionGroup[Exception]`. Raised when PostgreSQL has already committed the transaction and one or more registered `tx.on_commit(...)` hooks raised; all remaining hooks still execute and every failure is collected in `.exceptions`.
+
+## Retrying After a Lost Connection
+
+When building a request-level retry loop around PostgreSQL failovers or pool saturation, catch `OutcomeUnknownError` **first** so non-idempotent writes are reconciled instead of blindly replayed:
+
+```python
+try:
+    return await run_idempotent_read_or_upsert(pool)
+except pgd.errors.OutcomeUnknownError:
+    # COMMIT was already on the wire; inspect database state before deciding whether to retry.
+    raise
+except (pgd.errors.ConnectionLostError, pgd.errors.PoolTimeoutError):
+    # Safe to retry read-only queries and idempotent writes (e.g. ON CONFLICT / idempotency key).
+    ...
+```
+
+For serialization failures (`40001`) and deadlocks (`40P01`), prefer `pool.retry_transaction(...)`, which retries `pgd.errors.RetryablePgError` with bounded jittered backoff.

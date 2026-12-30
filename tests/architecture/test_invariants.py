@@ -360,3 +360,29 @@ def test_sql_cov_dispatch_happens_in_one_place() -> None:
     assert call_sites[0].startswith("runtime/_exec/_runner.py:"), (
         f"is_sql_cov_active() must live in runtime/_exec/_runner.py, got: {call_sites[0]}"
     )
+
+
+def test_all_public_pgdorm_errors_are_exported() -> None:
+    """Every public `PgdormError` subclass in `pgdorm` must be exported in `pgdorm.errors`."""
+    import pgdorm.errors as pg_errors
+    import pgdorm.migrate as _pg_mig  # noqa: F401
+    import pgdorm.model as _pg_model  # noqa: F401
+    import pgdorm.query as _pg_query  # noqa: F401
+    import pgdorm.runtime as _pg_rt  # noqa: F401
+
+    def _walk(cls: type[BaseException]) -> set[type[BaseException]]:
+        found: set[type[BaseException]] = set()
+        for sub in cls.__subclasses__():
+            if sub.__module__.startswith("pgdorm"):
+                found.add(sub)
+            found.update(_walk(sub))
+        return found
+
+    public_subs = {cls for cls in _walk(pg_errors.PgdormError) if not cls.__name__.startswith("_")}
+    exported = set(pg_errors.__all__)
+    missing = sorted(cls.__name__ for cls in public_subs if cls.__name__ not in exported)
+    assert not missing, f"Public PgdormError subclasses missing from pgdorm.errors: {missing}"
+    assert issubclass(pg_errors.AdminShutdownError, pg_errors.ConnectionLostError)
+    assert issubclass(pg_errors.WireTransportError, pg_errors.ConnectionLostError)
+    assert issubclass(pg_errors.OutcomeUnknownError, pg_errors.ConnectionLostError)
+    assert issubclass(pg_errors.PoolTimeoutError, (pg_errors.PgdormError, TimeoutError))
