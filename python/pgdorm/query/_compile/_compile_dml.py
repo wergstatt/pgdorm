@@ -28,6 +28,7 @@ from pgdorm.query._ast import (
 from pgdorm.query._clauses import MergeActionRef, NewRef, OldRef, UnsafeDmlError, quote_ident
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
+    render_table_proj_cols,
     render_unnest_source,
     source_scope_entries,
     sti_discriminator_predicate,
@@ -242,12 +243,10 @@ def _render_returning_item(
     writer: SqlWriter, item: object, *, qualify_target_as: str | None
 ) -> list[str]:
     if is_concrete_table(item):
-        meta = unwrap_table_cls(item).__pg_meta__
-        cols = list(meta.columns.keys())
-        if meta.optimistic_lock and "xmin" not in cols:
-            cols.append("xmin")
-        prefix = f"{quote_ident(qualify_target_as)}." if qualify_target_as else ""
-        return [f"{prefix}{quote_ident(c)}" for c in cols]
+        return [
+            sql
+            for sql, _ in render_table_proj_cols(writer, item, qualifier_override=qualify_target_as)
+        ]
     if isinstance(item, (OldRef, NewRef)):
         base = writer.render_expr(item.to_node())
         return [f"{base} AS {quote_ident(item.output_alias)}" if item.output_alias else base]

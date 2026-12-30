@@ -54,6 +54,7 @@ from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     render_join_clause,
     render_lateral_clause,
+    render_table_proj_cols,
     render_unnest_source,
     source_scope_entries,
     sti_discriminator_predicate,
@@ -578,13 +579,7 @@ def _render_unnest_proj_pairs(
 
 
 def _render_table_proj_pairs(writer: SqlWriter, src: object) -> list[tuple[str, str | None, bool]]:
-    meta = unwrap_table_cls(src).__pg_meta__
-    alias = source_alias_name(src)
-    t_cols = list(meta.columns.keys())
-    if meta.optimistic_lock and "xmin" not in t_cols:
-        t_cols.append("xmin")
-    prefix = f"{quote_ident(alias)}." if writer.qualify_cols else ""
-    return [(f"{prefix}{quote_ident(c)}", c, False) for c in t_cols]
+    return [(sql, c, False) for sql, c in render_table_proj_cols(writer, src)]
 
 
 def _render_from_source(writer: SqlWriter, src: SelectSource) -> str:

@@ -62,6 +62,28 @@ def source_scope_entries(sources: Sequence[object]) -> dict[str, str | None]:
     }
 
 
+def render_table_proj_cols(
+    writer: SqlWriter,
+    src: object,
+    *,
+    qualifier_override: str | None = None,
+) -> list[tuple[str, str]]:
+    """Return `[(rendered_col_sql, col_name), ...]` for a table/alias (including `xmin`)."""
+    meta = unwrap_table_cls(src).__pg_meta__
+    t_cols = list(meta.columns.keys())
+    if meta.optimistic_lock and "xmin" not in t_cols:
+        t_cols.append("xmin")
+    if qualifier_override is not None:
+        qualifier: str | None = qualifier_override
+    elif writer.qualify_cols:
+        raw_alias = source_alias_name(src)
+        qualifier = writer.alias_remap.get(raw_alias, raw_alias)
+    else:
+        qualifier = None
+    prefix = f"{quote_ident(qualifier)}." if qualifier else ""
+    return [(f"{prefix}{quote_ident(c)}", c) for c in t_cols]
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _SubqueryCarrierExpr(ExprBase):
     """Expression wrapper carrying sugar provenance tags over subquery-bearing expressions."""
