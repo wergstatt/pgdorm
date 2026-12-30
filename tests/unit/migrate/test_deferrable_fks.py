@@ -4,8 +4,7 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm.migrate import (
-    AddForeignKey,
-    DropConstraint,
+    AlterConstraintDeferrable,
     FkSnapshot,
     SchemaSnapshot,
     compile_plan,
@@ -108,17 +107,20 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
     )
 
     ops_to_def = diff_snapshots(snap_plain, snap_def)
-    assert any(isinstance(op, DropConstraint) for op in ops_to_def)
-    assert any(isinstance(op, AddForeignKey) and op.fk.initially_deferred for op in ops_to_def)
+    assert len(ops_to_def) == 1
+    assert isinstance(ops_to_def[0], AlterConstraintDeferrable)
+    assert ops_to_def[0].deferrable is True
+    assert ops_to_def[0].initially_deferred is True
 
     plan_online = compile_plan(ops_to_def, schema="core", online=True)
     sqls = [step.sql for step in plan_online.steps if step.sql is not None]
-    assert any("ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED NOT VALID" in s for s in sqls)
-    assert any("VALIDATE CONSTRAINT" in s for s in sqls)
+    assert any("ALTER CONSTRAINT" in s and "DEFERRABLE INITIALLY DEFERRED" in s for s in sqls)
 
     ops_to_imm = diff_snapshots(snap_def, snap_imm)
+    assert len(ops_to_imm) == 1
+    assert isinstance(ops_to_imm[0], AlterConstraintDeferrable)
     plan_imm = compile_plan(ops_to_imm, schema="core", online=False)
     imm_sqls = [step.sql for step in plan_imm.steps if step.sql is not None]
-    assert any("ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE" in s for s in imm_sqls)
+    assert any("ALTER CONSTRAINT" in s and "DEFERRABLE INITIALLY IMMEDIATE" in s for s in imm_sqls)
 
     assert diff_snapshots(snap_def, snap_def) == ()

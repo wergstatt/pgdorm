@@ -1,7 +1,6 @@
 """Live schema baselining (`baseline_schema`) into `_pgdm` without executing DDL."""
 
 from collections.abc import Sequence
-from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
     DriftError,
@@ -40,13 +39,9 @@ def _resolve_baseline_version(
     version: str | None,
     prim: str,
     live_hash: str,
-    alt_live_hash: str,
 ) -> str:
     if isinstance(as_of, Migration):
-        if as_of.after_snapshot_hash is not None and as_of.after_snapshot_hash not in (
-            live_hash,
-            alt_live_hash,
-        ):
+        if as_of.after_snapshot_hash is not None and as_of.after_snapshot_hash != live_hash:
             raise DriftError(
                 f"Snapshot hash mismatch: baseline `as_of` migration '{as_of.version}' "
                 f"after_snapshot_hash {as_of.after_snapshot_hash[:12]} does not match "
@@ -119,8 +114,7 @@ async def baseline_schema(
         prefetched_live_fks=live_cfks,
     )
     live_hash = live.canonical_hash()
-    alt_live_hash = replace(live, extensions=desired.extensions).canonical_hash()
-    ver = _resolve_baseline_version(as_of, version, prim, live_hash, alt_live_hash)
+    ver = _resolve_baseline_version(as_of, version, prim, live_hash)
     plan = compile_plan(
         (), schema=prim, version=ver, title=title, online=pol.online, target_snapshot=live
     )

@@ -3,6 +3,9 @@
 from pgdorm.migrate._catalog._canon import (
     canonicalize_snapshot_with_pg as canonicalize_snapshot_with_pg,
 )
+from pgdorm.migrate._catalog._canon import (
+    canonicalize_snapshot_with_pg_report as canonicalize_snapshot_with_pg_report,
+)
 from pgdorm.migrate._catalog._errors import ChecksumMismatchError as ChecksumMismatchError
 from pgdorm.migrate._catalog._errors import HistoryDivergenceError as HistoryDivergenceError
 from pgdorm.migrate._catalog._errors import MigrationError as MigrationError

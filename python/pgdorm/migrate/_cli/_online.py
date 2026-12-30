@@ -5,7 +5,6 @@ import json
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import replace
 from pathlib import Path
 
 from pgdorm.enums import PoolMode
@@ -17,7 +16,7 @@ from pgdorm.migrate._catalog import (
     PlanOp,
     PythonAction,
     SchemaSnapshot,
-    canonicalize_snapshot_with_pg,
+    canonicalize_snapshot_with_pg_report,
     introspect_schemas,
     snapshot_from_tables,
 )
@@ -226,13 +225,16 @@ async def _plan_render_from_empty(
         extensions=app.extensions,
     )
     live_probe = await introspect_schemas(pool, app.schemas, primary_schema=prim)
-    canon_des = await canonicalize_snapshot_with_pg(
+    canon_des, unformatted_tables = await canonicalize_snapshot_with_pg_report(
         pool, desired, installed_extensions=frozenset(live_probe.extensions)
     )
-    aligned_target = replace(
-        canon_des,
-        extensions=tuple(sorted(set(live_probe.extensions) | set(canon_des.extensions))),
-    )
+    target_snap: SchemaSnapshot | None = canon_des
+    if unformatted_tables:
+        sys.stderr.write(
+            "Warning: omitted after_snapshot_hash because PostgreSQL could not "
+            f"canonicalize table(s): {', '.join(unformatted_tables)}\n"
+        )
+        target_snap = None
     ops = diff_snapshots(empty, desired)
     return compile_plan(
         ops,
@@ -240,7 +242,7 @@ async def _plan_render_from_empty(
         title=cmd.title,
         online=base_pol.online,
         current_snapshot=None,
-        target_snapshot=aligned_target,
+        target_snapshot=target_snap,
     )
 
 
@@ -282,6 +284,11 @@ async def _handle_render_online(
             "or --no-rename to proceed.\n"
         )
         return 2
+    if not cmd.from_empty and plan.after_snapshot_hash is None and plan.ops:
+        sys.stderr.write(
+            "Warning: omitted after_snapshot_hash because PostgreSQL could not "
+            "canonicalize all tables.\n"
+        )
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if target_dir is not None:
         out_file = await asyncio.to_thread(write_migration_file, target_dir, plan.slug, rendered)
@@ -367,14 +374,16 @@ async def load_squash_online_state(
             extensions=app.extensions,
         )
         live = await introspect_schemas(pool, app.schemas, primary_schema=sch)
-        canon = await canonicalize_snapshot_with_pg(
+        canon, unformatted = await canonicalize_snapshot_with_pg_report(
             pool, desired, installed_extensions=frozenset(live.extensions)
         )
-        aligned = replace(
-            canon,
-            extensions=tuple(sorted(set(live.extensions) | set(canon.extensions))),
-        )
-        return applied_ver, SquashModelContext(desired_snapshot=aligned, schema=sch)
+        if unformatted:
+            sys.stderr.write(
+                "Warning: PostgreSQL could not canonicalize table(s) for squash: "
+                f"{', '.join(unformatted)}\n"
+            )
+            return applied_ver, None
+        return applied_ver, SquashModelContext(desired_snapshot=canon, schema=sch)
     finally:
         await pool.close()
 

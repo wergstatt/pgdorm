@@ -376,7 +376,7 @@ def test_exec_policy_upgrade_baseline_and_verify_helpers() -> None:
             )
         )
     assert (
-        baseline_mod._resolve_baseline_version("20260101_aaaaaa", None, "public", "h", "h")
+        baseline_mod._resolve_baseline_version("20260101_aaaaaa", None, "public", "h")
         == "20260101_aaaaaa"
     )
     assert (

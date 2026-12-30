@@ -187,25 +187,23 @@ async def _finalize_after_hash(
         tracked_roles=ctx.tracked_roles,
     )
     actual_h = live_after.canonical_hash()
-    if ctx.expected_after_hash is not None:
-        alt_h = replace(live_after, extensions=ctx.expected_extensions).canonical_hash()
-        if ctx.expected_after_hash not in (actual_h, alt_h):
-            dur_ms = int((time.monotonic() - t_start) * 1000)
-            msg = (
-                f"Snapshot hash mismatch after migration '{plan.version}': "
-                f"expected {ctx.expected_after_hash[:12]}, got {actual_h[:12]}"
-            )
-            await fail_migration(pool, rec_id, error_detail=msg, duration_ms=dur_ms)
-            raise DriftError(
-                msg,
-                report=DriftReport(
-                    schema=plan.schema,
-                    items=(),
-                    has_baseline=True,
-                    recorded_hash=ctx.expected_after_hash,
-                    live_hash=actual_h,
-                ),
-            )
+    if ctx.expected_after_hash is not None and ctx.expected_after_hash != actual_h:
+        dur_ms = int((time.monotonic() - t_start) * 1000)
+        msg = (
+            f"Snapshot hash mismatch after migration '{plan.version}': "
+            f"expected {ctx.expected_after_hash[:12]}, got {actual_h[:12]}"
+        )
+        await fail_migration(pool, rec_id, error_detail=msg, duration_ms=dur_ms)
+        raise DriftError(
+            msg,
+            report=DriftReport(
+                schema=plan.schema,
+                items=(),
+                has_baseline=True,
+                recorded_hash=ctx.expected_after_hash,
+                live_hash=actual_h,
+            ),
+        )
     return actual_h
 
 
@@ -225,7 +223,6 @@ def _build_after_hash_check(
         expected_hash=ctx.expected_after_hash,
         ignore_tables=ignore_tables,
         tracked_roles=ctx.tracked_roles,
-        expected_extensions=ctx.expected_extensions,
     )
 
 

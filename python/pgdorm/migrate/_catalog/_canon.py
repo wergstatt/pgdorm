@@ -1,330 +1,44 @@
 """Live PostgreSQL expression/default/check/index/policy canonicalizer via rolled-back `pg_temp`."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
 
-from pgdorm.enums import GeneratedMode, OnCommit
+from pgdorm.enums import OnCommit
+from pgdorm.migrate._catalog._canon_ddl import (
+    CanonRows,
+    apply_canon_to_table,
+    build_temp_canon_selects,
+    build_temp_index_ddl,
+    build_temp_policy_ddl,
+    build_temp_table_ddl,
+    pack_canon_rows,
+)
+from pgdorm.migrate._catalog._canon_helpers import (
+    build_pin_pg_catalog_stmt,
+    build_prepend_search_path_stmt,
+    build_restore_policy_search_path_stmt,
+    build_restore_search_path_stmt,
+    rewrite_policy_for_schemas,
+    rewrite_policy_for_temp_helpers,
+)
 from pgdorm.migrate._catalog._errors import MigrationError
-from pgdorm.migrate._catalog._from_pg_parse import as_int, parse_indexdef
-from pgdorm.migrate._catalog._norm_types import (
-    can_canon_index_opclasses,
-    extract_check_expr,
-    normalize_sql_expr,
-)
-from pgdorm.migrate._catalog._pg_catalog import (
-    PgAttrdef,
-    PgAttribute,
-    PgClass,
-    PgConstraint,
-    PgIndex,
-    PgPolicy,
-)
+from pgdorm.migrate._catalog._norm_types import can_canon_index_opclasses
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PolicySnapshot
-from pgdorm.migrate._catalog._snap_parts import CheckSnapshot, ColumnSnapshot, ExcludeSnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot, TableSnapshot
 from pgdorm.migrate.enums import IndexMethod
-from pgdorm.model import ColumnIrSpec, ResolvedCheck, TableIrSpec, func
-from pgdorm.query import CompiledQuery, Executable, ReadQuery, select
+from pgdorm.model import ColumnIrSpec, TableIrSpec
+from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime import PostgresError, ReadPool, TxOptions
 
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CanonRows:
-    attrs: dict[str, dict[int, tuple[str, str]]]
-    attrdefs: dict[str, dict[int, str]]
-    checks: dict[str, dict[str, str]]
-    indexes: dict[str, dict[str, IndexSnapshot]]
-    policies: dict[str, dict[str, tuple[str | None, str | None]]]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CanonSelectBundle:
-    attr: ReadQuery[object]
-    ad: ReadQuery[object]
-    con: ReadQuery[object]
-    idx: ReadQuery[object]
-    pol: ReadQuery[object] | None
-
-
-def build_temp_table_ddl(tname: str, tbl: TableSnapshot) -> CompiledDdl:
-    cols = tuple(
-        ColumnIrSpec(
-            name=c.name,
-            pg_type=c.pg_type,
-            nullable=True,
-            default_sql=None if c.generated_expr is not None else c.default_sql,
-            generated_expr_sql=c.generated_expr,
-            generated_mode=(GeneratedMode.STORED if c.generated_stored else GeneratedMode.VIRTUAL),
-        )
-        for c in tbl.columns
-    )
-    checks = tuple(
-        ResolvedCheck(name=ck.name, expr_sql=ck.expr_sql, enforced=ck.enforced) for ck in tbl.checks
-    )
-    ex_checks = tuple(
-        ResolvedCheck(name=f"_pgd_exw_{j}", expr_sql=ex.where_sql, enforced=True)
-        for j, ex in enumerate(tbl.excludes)
-        if ex.where_sql is not None
-    )
-    spec = TableIrSpec(
-        name=tname,
-        schema="pg_temp",
-        columns=cols,
-        checks=(*checks, *ex_checks),
-        temp_mode=OnCommit.DROP,
-    )
-    return CompiledDdl.create_table(spec, if_not_exists=False)
-
-
-def build_temp_index_ddl(tname: str, iname: str, ix: IndexSnapshot) -> CompiledDdl:
-    temp_ix = replace(ix, name=iname)
-    return CompiledDdl.create_index(temp_ix, if_not_exists=False, schema="pg_temp", table=tname)
-
-
-def build_temp_policy_ddl(tname: str, pol: PolicySnapshot) -> CompiledDdl:
-    return CompiledDdl.create_policy(
-        "pg_temp",
-        tname,
-        pol.name,
-        cmd=pol.cmd.value,
-        permissive=pol.permissive,
-        roles=("PUBLIC",),
-        using_sql=pol.using_sql,
-        with_check_sql=pol.with_check_sql,
-    )
-
-
-def build_temp_canon_selects(temp_names: list[str], *, include_policies: bool) -> CanonSelectBundle:
-    tbl_rel, idx_rel = PgClass.alias("tbl_rel"), PgClass.alias("idx_rel")
-    q_attr: ReadQuery[object] = (
-        select(PgAttribute)
-        .columns(
-            PgClass.relname,
-            PgAttribute.attnum,
-            PgAttribute.attname,
-            PgAttribute.attgenerated,
-        )
-        .join(PgClass, on=PgAttribute.attrelid == PgClass.oid)
-        .where(
-            PgClass.relpersistence == "t",
-            PgClass.relname.in_any(temp_names),
-            PgAttribute.attnum > 0,
-        )
-        .allow_seq_scan(reason="pg_temp canonicalization attribute read")
-    )
-    q_ad: ReadQuery[object] = (
-        select(PgAttrdef)
-        .columns(
-            PgClass.relname,
-            PgAttrdef.adnum,
-            func("pg_get_expr", PgAttrdef.adbin, PgAttrdef.adrelid),
-        )
-        .join(PgClass, on=PgAttrdef.adrelid == PgClass.oid)
-        .where(PgClass.relpersistence == "t", PgClass.relname.in_any(temp_names))
-        .allow_seq_scan(reason="pg_temp canonicalization attrdef read")
-    )
-    q_con: ReadQuery[object] = (
-        select(PgConstraint)
-        .columns(
-            PgClass.relname,
-            PgConstraint.conname,
-            func("pg_get_constraintdef", PgConstraint.oid, True),
-        )
-        .join(PgClass, on=PgConstraint.conrelid == PgClass.oid)
-        .where(PgClass.relpersistence == "t", PgClass.relname.in_any(temp_names))
-        .allow_seq_scan(reason="pg_temp canonicalization check read")
-    )
-    q_idx: ReadQuery[object] = (
-        select(PgIndex)
-        .columns(
-            tbl_rel.relname.alias("tbl_relname"),
-            idx_rel.relname.alias("idx_relname"),
-            PgIndex.indisunique,
-            PgIndex.indnullsnotdistinct,
-            idx_rel.reloptions,
-            func("pg_get_indexdef", PgIndex.indexrelid),
-        )
-        .join(tbl_rel, on=PgIndex.indrelid == tbl_rel.oid)
-        .join(idx_rel, on=PgIndex.indexrelid == idx_rel.oid)
-        .where(tbl_rel.relpersistence == "t", tbl_rel.relname.in_any(temp_names))
-        .allow_seq_scan(reason="pg_temp canonicalization index read")
-    )
-    q_pol: ReadQuery[object] | None = None
-    if include_policies:
-        q_pol = (
-            select(PgPolicy)
-            .columns(
-                PgClass.relname,
-                PgPolicy.polname,
-                func("pg_get_expr", PgPolicy.polqual, PgPolicy.polrelid),
-                func("pg_get_expr", PgPolicy.polwithcheck, PgPolicy.polrelid),
-            )
-            .join(PgClass, on=PgPolicy.polrelid == PgClass.oid)
-            .where(PgClass.relpersistence == "t", PgClass.relname.in_any(temp_names))
-            .allow_seq_scan(reason="pg_temp canonicalization policy read")
-        )
-    return CanonSelectBundle(attr=q_attr, ad=q_ad, con=q_con, idx=q_idx, pol=q_pol)
-
-
-def _as_opt_str_seq(val: object) -> Sequence[str] | None:
-    if val is None or isinstance(val, (str, bytes)) or not isinstance(val, Sequence):
-        return None
-    return [str(x) for x in val]
-
-
-def pack_canon_rows(
-    attr_rows: Sequence[Sequence[object]],
-    ad_rows: Sequence[Sequence[object]],
-    con_rows: Sequence[Sequence[object]],
-    idx_rows: Sequence[Sequence[object]],
-    pol_rows: Sequence[Sequence[object]],
-) -> CanonRows:
-    attrs: dict[str, dict[int, tuple[str, str]]] = {}
-    for r in attr_rows:
-        attrs.setdefault(str(r[0]), {})[as_int(r[1])] = (str(r[2]), str(r[3]))
-    attrdefs: dict[str, dict[int, str]] = {}
-    for r in ad_rows:
-        if r[2] is not None:
-            attrdefs.setdefault(str(r[0]), {})[as_int(r[1])] = str(r[2])
-    checks: dict[str, dict[str, str]] = {}
-    for r in con_rows:
-        if r[2] is not None:
-            checks.setdefault(str(r[0]), {})[str(r[1])] = str(r[2])
-    indexes: dict[str, dict[str, IndexSnapshot]] = {}
-    for r in idx_rows:
-        parsed_ix = parse_indexdef(
-            str(r[5]),
-            name=str(r[1]),
-            unique=bool(r[2]),
-            valid=True,
-            nulls_not_distinct=bool(r[3]),
-            reloptions=_as_opt_str_seq(r[4]),
-        )
-        indexes.setdefault(str(r[0]), {})[str(r[1])] = parsed_ix
-    policies: dict[str, dict[str, tuple[str | None, str | None]]] = {}
-    for r in pol_rows:
-        u_sql = normalize_sql_expr(str(r[2])) if r[2] is not None else None
-        w_sql = normalize_sql_expr(str(r[3])) if r[3] is not None else None
-        policies.setdefault(str(r[0]), {})[str(r[1])] = (u_sql, w_sql)
-    return CanonRows(
-        attrs=attrs, attrdefs=attrdefs, checks=checks, indexes=indexes, policies=policies
-    )
-
-
-def _canon_table_columns(
-    tbl: TableSnapshot, att_map: dict[int, tuple[str, str]], ad_map: dict[int, str]
-) -> tuple[ColumnSnapshot, ...]:
-    name_to_expr = {
-        aname: (gen_ch, normalize_sql_expr(ad_map[attnum]))
-        for attnum, (aname, gen_ch) in att_map.items()
-        if attnum in ad_map
-    }
-    out: list[ColumnSnapshot] = []
-    for c in tbl.columns:
-        entry = name_to_expr.get(c.name)
-        if entry is None:
-            out.append(c)
-        elif entry[0] in ("s", "v"):
-            out.append(replace(c, generated_expr=entry[1]))
-        else:
-            out.append(replace(c, default_sql=entry[1]))
-    return tuple(out)
-
-
-def _canon_table_checks(
-    checks: tuple[CheckSnapshot, ...], chk_map: dict[str, str]
-) -> tuple[CheckSnapshot, ...]:
-    out: list[CheckSnapshot] = []
-    for ck in checks:
-        raw = chk_map.get(ck.name)
-        inner = extract_check_expr(raw) if raw else None
-        if inner is not None:
-            out.append(replace(ck, expr_sql=normalize_sql_expr(inner)))
-        else:
-            out.append(ck)
-    return tuple(out)
-
-
-def _canon_table_excludes(
-    excludes: tuple[ExcludeSnapshot, ...], chk_map: dict[str, str]
-) -> tuple[ExcludeSnapshot, ...]:
-    out: list[ExcludeSnapshot] = []
-    for j, ex in enumerate(excludes):
-        raw = chk_map.get(f"_pgd_exw_{j}") if ex.where_sql is not None else None
-        inner = extract_check_expr(raw) if raw else None
-        if inner is not None:
-            out.append(replace(ex, where_sql=normalize_sql_expr(inner)))
-        else:
-            out.append(ex)
-    return tuple(out)
-
-
-def _canon_table_indexes(
-    tname: str,
-    indexes: tuple[IndexSnapshot, ...],
-    ix_map: dict[str, IndexSnapshot],
-    idx_alias_map: dict[str, str],
-) -> tuple[IndexSnapshot, ...]:
-    out: list[IndexSnapshot] = []
-    for ix in indexes:
-        alias = idx_alias_map.get(f"{tname}:{ix.name}")
-        c_ix = ix_map.get(alias) if alias else None
-        if c_ix is None:
-            out.append(ix)
-        else:
-            out.append(
-                replace(
-                    ix,
-                    where_sql=c_ix.where_sql,
-                    exprs=c_ix.exprs if ix.exprs else (),
-                    opclasses=c_ix.opclasses if ix.opclasses else (),
-                )
-            )
-    return tuple(out)
-
-
-def _canon_table_policies(
-    policies: tuple[PolicySnapshot, ...], pol_map: dict[str, tuple[str | None, str | None]]
-) -> tuple[PolicySnapshot, ...]:
-    out: list[PolicySnapshot] = []
-    for pol in policies:
-        pair = pol_map.get(pol.name)
-        if pair is None:
-            out.append(pol)
-        else:
-            out.append(replace(pol, using_sql=pair[0], with_check_sql=pair[1]))
-    return tuple(out)
-
-
-def apply_canon_to_table(
-    tbl: TableSnapshot,
-    tname: str | None,
-    rows: CanonRows,
-    idx_alias_map: dict[str, str],
-) -> TableSnapshot:
-    if tname is None:
-        return tbl
-    chk_map = rows.checks.get(tname, {})
-    return replace(
-        tbl,
-        columns=_canon_table_columns(tbl, rows.attrs.get(tname, {}), rows.attrdefs.get(tname, {})),
-        checks=_canon_table_checks(tbl.checks, chk_map),
-        excludes=_canon_table_excludes(tbl.excludes, chk_map),
-        indexes=_canon_table_indexes(
-            tname, tbl.indexes, rows.indexes.get(tname, {}), idx_alias_map
-        ),
-        policies=_canon_table_policies(tbl.policies, rows.policies.get(tname, {})),
-    )
-
+_ = can_canon_index_opclasses  # re-exported for callers/tests
 
 _TABLE_CANON_CACHE: dict[str, TableSnapshot] = {}
 _CANON_CACHE_MAX_SIZE = 4096
 _CANON_BATCH_SIZE = 32
 _FATAL_CANON_SQLSTATE_PREFIXES: tuple[str, ...] = ("08", "53", "57", "58")
-
 _CANON_RECOVERABLE_ERRORS = (PostgresError, RuntimeError, ValueError, TypeError)
 
 
@@ -349,6 +63,10 @@ def _index_needs_canon(ix: IndexSnapshot) -> bool:
     return ix.where_sql is not None or bool(ix.exprs) or any(o is not None for o in ix.opclasses)
 
 
+def _index_has_unformatted_expr(ix: IndexSnapshot) -> bool:
+    return ix.where_sql is not None or bool(ix.exprs)
+
+
 def _table_needs_canon(tbl: TableSnapshot) -> bool:
     if tbl.checks or tbl.policies or any(ex.where_sql is not None for ex in tbl.excludes):
         return True
@@ -357,7 +75,7 @@ def _table_needs_canon(tbl: TableSnapshot) -> bool:
     return any(_index_needs_canon(ix) for ix in tbl.indexes)
 
 
-def _table_canon_key(tbl: TableSnapshot, *, has_trgm: bool, schema_tables: tuple[str, ...]) -> str:
+def _table_canon_key(tbl: TableSnapshot, *, has_trgm: bool, schema_sig: str) -> str:
     base = SchemaSnapshot(schema=tbl.schema or "public", tables={tbl.name: tbl}).canonical_hash()
     needs_trgm = any(
         opc is not None and "trgm" in opc.lower() for ix in tbl.indexes for opc in ix.opclasses
@@ -365,7 +83,7 @@ def _table_canon_key(tbl: TableSnapshot, *, has_trgm: bool, schema_tables: tuple
     if needs_trgm:
         base = f"{base}:trgm={int(has_trgm)}"
     if tbl.policies:
-        base = f"{base}:st={','.join(schema_tables)}"
+        base = f"{base}:sig={schema_sig}"
     return base
 
 
@@ -455,23 +173,37 @@ class _TempTablePlan:
     index_ddls: tuple[tuple[str, str, CompiledDdl], ...]
     policy_ddls: tuple[tuple[PolicySnapshot, CompiledDdl], ...]
     all_indexes_canon: bool = True
+    has_unformatted_index: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _FallbackResult:
+    temp_names: dict[str, str]
+    idx_alias_map: dict[str, str]
+    rows: CanonRows
+    failed_tables: dict[str, str]
+    uncacheable: set[str]
+    unformatted: set[str]
 
 
 def _plan_table_index_ddls(
     idx_num: int, tname: str, tbl: TableSnapshot, *, has_trgm: bool
-) -> tuple[tuple[tuple[str, str, CompiledDdl], ...], bool]:
+) -> tuple[tuple[tuple[str, str, CompiledDdl], ...], bool, bool]:
     ddls: list[tuple[str, str, CompiledDdl]] = []
     all_ok = True
+    unformatted_idx = False
     for j, ix in enumerate(tbl.indexes):
         if not _index_needs_canon(ix):
             continue
         using = _index_using_str(ix.using)
         if not can_canon_index_opclasses(ix.opclasses, has_pg_trgm=has_trgm, using=using):
             all_ok = False
+            if _index_has_unformatted_expr(ix):
+                unformatted_idx = True
             continue
         iname = f"_pgd_cix_{idx_num}_{j}"
         ddls.append((ix.name, iname, build_temp_index_ddl(tname, iname, ix)))
-    return tuple(ddls), all_ok
+    return tuple(ddls), all_ok, unformatted_idx
 
 
 def _plan_temp_canon(desired: SchemaSnapshot, *, has_trgm: bool) -> list[_TempTablePlan]:
@@ -481,7 +213,7 @@ def _plan_temp_canon(desired: SchemaSnapshot, *, has_trgm: bool) -> list[_TempTa
     plans: list[_TempTablePlan] = []
     for i, (tkey, tbl) in enumerate(sorted(desired.tables.items())):
         tname = tbl.name if name_counts[tbl.name] == 1 else f"_pgdm_canon_{i}_{tbl.name}"[:60]
-        idx_ddls, idx_ok = _plan_table_index_ddls(i, tname, tbl, has_trgm=has_trgm)
+        idx_ddls, idx_ok, idx_unfmt = _plan_table_index_ddls(i, tname, tbl, has_trgm=has_trgm)
         pol_ddls = tuple((pol, build_temp_policy_ddl(tname, pol)) for pol in tbl.policies)
         plans.append(
             _TempTablePlan(
@@ -491,6 +223,7 @@ def _plan_temp_canon(desired: SchemaSnapshot, *, has_trgm: bool) -> list[_TempTa
                 index_ddls=idx_ddls,
                 policy_ddls=pol_ddls,
                 all_indexes_canon=idx_ok,
+                has_unformatted_index=idx_unfmt,
             )
         )
     return plans
@@ -527,30 +260,106 @@ def _policy_referenced_tables(
     return matched or list(full_desired.tables.values())[:_CANON_BATCH_SIZE]
 
 
+async def _try_ephemeral_schema_stubs(
+    tx: _CanonTx,
+    full_desired: SchemaSnapshot,
+    stub_tables: list[TableSnapshot],
+) -> tuple[dict[str, str], dict[str, str], dict[str, frozenset[str]]] | None:
+    orig_schemas = sorted({t.schema or full_desired.schema for t in stub_tables})
+    schema_map: dict[str, str] = {}
+    reverse_map: dict[str, str] = {}
+    for i, sch in enumerate(orig_schemas):
+        eph = f"_pgdm_cs_{i}"
+        err = await _exec_temp_ddl(
+            tx, CompiledDdl.create_schema(eph, if_not_exists=False), fatal_on_42501=False
+        )
+        if err is not None:
+            return None
+        schema_map[sch] = eph
+        reverse_map[eph] = sch
+    tables_by_sch: dict[str, set[str]] = {}
+    for tbl in stub_tables:
+        orig_sch = tbl.schema or full_desired.schema
+        eph_sch = schema_map[orig_sch]
+        cols = tuple(
+            ColumnIrSpec(name=c.name, pg_type=c.pg_type, nullable=True) for c in tbl.columns
+        )
+        stub = TableIrSpec(name=tbl.name, schema=eph_sch, columns=cols)
+        await _exec_temp_ddl(
+            tx, CompiledDdl.create_table(stub, if_not_exists=False), fatal_on_42501=False
+        )
+        tables_by_sch.setdefault(orig_sch, set()).add(tbl.name)
+    return schema_map, reverse_map, {k: frozenset(v) for k, v in tables_by_sch.items()}
+
+
+async def _stage_pg_temp_stubs(
+    tx: _CanonTx,
+    full_desired: SchemaSnapshot,
+    stub_tables: list[TableSnapshot],
+) -> tuple[dict[tuple[str, str], str], dict[str, tuple[str, str]]]:
+    temp_map: dict[tuple[str, str], str] = {}
+    reverse_temp_map: dict[str, tuple[str, str]] = {}
+    for i, tbl in enumerate(stub_tables):
+        orig_sch = tbl.schema or full_desired.schema
+        helper = f"_pgdm_ch_{i}_{tbl.name}"[:60]
+        cols = tuple(
+            ColumnIrSpec(name=c.name, pg_type=c.pg_type, nullable=True) for c in tbl.columns
+        )
+        stub = TableIrSpec(name=helper, schema="pg_temp", columns=cols, temp_mode=OnCommit.DROP)
+        err = await _exec_temp_ddl(
+            tx, CompiledDdl.create_table(stub, if_not_exists=False), fatal_on_42501=False
+        )
+        if err is None:
+            temp_map[(orig_sch, tbl.name)] = helper
+            reverse_temp_map[helper] = (orig_sch, tbl.name)
+    return temp_map, reverse_temp_map
+
+
 async def _retry_failed_policies(
     tx: _CanonTx,
     full_desired: SchemaSnapshot,
     failed_policies: list[tuple[str, str, PolicySnapshot]],
     failed_tables: dict[str, str],
-) -> None:
+) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
     stub_tables = _policy_referenced_tables(full_desired, failed_policies)
-    for sch in sorted({t.schema or full_desired.schema for t in stub_tables}):
-        await _exec_temp_ddl(
-            tx, CompiledDdl.create_schema(sch, if_not_exists=True), fatal_on_42501=False
-        )
-    for tbl in stub_tables:
-        sch = tbl.schema or full_desired.schema
-        cols = tuple(
-            ColumnIrSpec(name=c.name, pg_type=c.pg_type, nullable=True) for c in tbl.columns
-        )
-        stub = TableIrSpec(name=tbl.name, schema=sch, columns=cols)
-        await _exec_temp_ddl(
-            tx, CompiledDdl.create_table(stub, if_not_exists=True), fatal_on_42501=False
-        )
+    eph = await _try_ephemeral_schema_stubs(tx, full_desired, stub_tables)
+    if eph is not None:
+        schema_map, reverse_schema_map, schema_tables = eph
+        eph_order = [
+            *([schema_map[full_desired.schema]] if full_desired.schema in schema_map else []),
+            *(v for k, v in schema_map.items() if k != full_desired.schema),
+        ]
+        async with tx.pipeline() as pipe:
+            pipe.add(build_prepend_search_path_stmt(eph_order))
+        try:
+            for tkey, tname, pol in failed_policies:
+                rewritten = rewrite_policy_for_schemas(pol, schema_map, schema_tables)
+                err = await _exec_temp_ddl(tx, build_temp_policy_ddl(tname, rewritten))
+                if err is not None:
+                    failed_tables.setdefault(tkey, err)
+        finally:
+            async with tx.pipeline() as pipe:
+                pipe.add(build_restore_policy_search_path_stmt())
+        return reverse_schema_map, {}
+
+    temp_map, reverse_temp_map = await _stage_pg_temp_stubs(tx, full_desired, stub_tables)
     for tkey, tname, pol in failed_policies:
-        err = await _exec_temp_ddl(tx, build_temp_policy_ddl(tname, pol))
+        rewritten = rewrite_policy_for_temp_helpers(pol, temp_map)
+        err = await _exec_temp_ddl(tx, build_temp_policy_ddl(tname, rewritten))
         if err is not None:
             failed_tables.setdefault(tkey, err)
+    return {}, reverse_temp_map
+
+
+async def _stage_missing_extensions(tx: _CanonTx, missing_exts: tuple[str, ...]) -> frozenset[str]:
+    created: set[str] = set()
+    for ext in missing_exts:
+        err = await _exec_temp_ddl(
+            tx, CompiledDdl.create_extension(ext, if_not_exists=True), fatal_on_42501=False
+        )
+        if err is None:
+            created.add(ext)
+    return frozenset(created)
 
 
 async def _stage_temp_objects(
@@ -558,16 +367,27 @@ async def _stage_temp_objects(
     batch_desired: SchemaSnapshot,
     full_desired: SchemaSnapshot,
     has_trgm: bool,
-) -> tuple[dict[str, str], dict[str, str], dict[str, str], set[str]]:
+) -> tuple[
+    dict[str, str],
+    dict[str, str],
+    dict[str, str],
+    set[str],
+    set[str],
+    dict[str, str],
+    dict[str, tuple[str, str]],
+]:
     plans = _plan_temp_canon(batch_desired, has_trgm=has_trgm)
     temp_names: dict[str, str] = {}
     idx_alias_map: dict[str, str] = {}
     failed_tables: dict[str, str] = {}
     uncacheable: set[str] = set()
+    unformatted: set[str] = set()
     failed_policies: list[tuple[str, str, PolicySnapshot]] = []
     for plan in plans:
         if not plan.all_indexes_canon:
             uncacheable.add(plan.table_key)
+        if plan.has_unformatted_index:
+            unformatted.add(plan.table_key)
         tbl_err = await _exec_temp_ddl(tx, plan.table_ddl)
         if tbl_err is not None:
             failed_tables[plan.table_key] = tbl_err
@@ -578,42 +398,66 @@ async def _stage_temp_objects(
         )
         if idx_err is not None:
             failed_tables.setdefault(plan.table_key, idx_err)
+    rev_schema_map: dict[str, str] = {}
+    rev_temp_map: dict[str, tuple[str, str]] = {}
     if failed_policies:
-        await _retry_failed_policies(tx, full_desired, failed_policies, failed_tables)
-    return temp_names, idx_alias_map, failed_tables, uncacheable
+        rev_schema_map, rev_temp_map = await _retry_failed_policies(
+            tx, full_desired, failed_policies, failed_tables
+        )
+    return (
+        temp_names,
+        idx_alias_map,
+        failed_tables,
+        uncacheable,
+        unformatted,
+        rev_schema_map,
+        rev_temp_map,
+    )
 
 
 async def _fetch_temp_canon_rows(
-    tx: _CanonTx, temp_names: list[str], *, include_policies: bool = False
+    tx: _CanonTx,
+    temp_names: list[str],
+    *,
+    include_policies: bool = False,
+    reverse_schema_map: Mapping[str, str] | None = None,
+    reverse_temp_map: Mapping[str, tuple[str, str]] | None = None,
 ) -> CanonRows:
     bundle = build_temp_canon_selects(temp_names, include_policies=include_policies)
     async with tx.pipeline() as pipe:
+        pipe.add(build_pin_pg_catalog_stmt())
         h_attr = pipe.add(bundle.attr)
         h_ad = pipe.add(bundle.ad)
         h_con = pipe.add(bundle.con)
         h_idx = pipe.add(bundle.idx)
         h_pol = pipe.add(bundle.pol) if bundle.pol is not None else None
+        pipe.add(build_restore_search_path_stmt())
     return pack_canon_rows(
         _rows_from_handle(h_attr),
         _rows_from_handle(h_ad),
         _rows_from_handle(h_con),
         _rows_from_handle(h_idx),
         _rows_from_handle(h_pol) if h_pol is not None else (),
+        reverse_schema_map=reverse_schema_map,
+        reverse_temp_map=reverse_temp_map,
     )
 
 
 def _collect_fast_canon_ddls(
     desired: SchemaSnapshot, *, has_trgm: bool
-) -> tuple[list[CompiledDdl], dict[str, str], dict[str, str], set[str], bool]:
+) -> tuple[list[CompiledDdl], dict[str, str], dict[str, str], set[str], set[str], bool]:
     plans = _plan_temp_canon(desired, has_trgm=has_trgm)
     ddls: list[CompiledDdl] = []
     temp_names: dict[str, str] = {}
     idx_alias_map: dict[str, str] = {}
     uncacheable: set[str] = set()
+    unformatted: set[str] = set()
     has_policies = False
     for plan in plans:
         if not plan.all_indexes_canon:
             uncacheable.add(plan.table_key)
+        if plan.has_unformatted_index:
+            unformatted.add(plan.table_key)
         ddls.append(plan.table_ddl)
         temp_names[plan.table_key] = plan.temp_name
         for orig_name, iname, ddl in plan.index_ddls:
@@ -622,15 +466,15 @@ def _collect_fast_canon_ddls(
         for _, ddl in plan.policy_ddls:
             has_policies = True
             ddls.append(ddl)
-    return ddls, temp_names, idx_alias_map, uncacheable, has_policies
+    return ddls, temp_names, idx_alias_map, uncacheable, unformatted, has_policies
 
 
 async def _try_fast_1rtt_canon(
     pool: _CanonPool, desired: SchemaSnapshot, has_trgm: bool
-) -> tuple[dict[str, str], dict[str, str], CanonRows, set[str]] | None:
+) -> tuple[dict[str, str], dict[str, str], CanonRows, set[str], set[str]] | None:
     """Fast 1-RTT `pg_temp` canonicalization using `ON COMMIT DROP` + fused `COMMIT`."""
-    ddls, temp_names, idx_alias_map, uncacheable, has_policies = _collect_fast_canon_ddls(
-        desired, has_trgm=has_trgm
+    ddls, temp_names, idx_alias_map, uncacheable, unformatted, has_policies = (
+        _collect_fast_canon_ddls(desired, has_trgm=has_trgm)
     )
     bundle = build_temp_canon_selects(list(temp_names.values()), include_policies=has_policies)
     try:
@@ -638,11 +482,13 @@ async def _try_fast_1rtt_canon(
             for ddl in ddls:
                 cq = CompiledQuery(sql=ddl.sql, params=(), op_tag="ddl", cacheable=False)
                 pipe._enqueue(None, cq, with_handle=False)
+            pipe.add(build_pin_pg_catalog_stmt())
             h_attr = pipe.add(bundle.attr)
             h_ad = pipe.add(bundle.ad)
             h_con = pipe.add(bundle.con)
             h_idx = pipe.add(bundle.idx)
             h_pol = pipe.add(bundle.pol) if bundle.pol is not None else None
+            pipe.add(build_restore_search_path_stmt())
     except _CANON_RECOVERABLE_ERRORS as exc:
         _raise_if_fatal_canon_error(exc)
         return None
@@ -654,7 +500,7 @@ async def _try_fast_1rtt_canon(
             _rows_from_handle(h_idx),
             _rows_from_handle(h_pol) if h_pol is not None else (),
         )
-        return temp_names, idx_alias_map, rows, uncacheable
+        return temp_names, idx_alias_map, rows, uncacheable, unformatted
 
 
 def _trigger_rollback() -> None:
@@ -667,27 +513,50 @@ async def _run_fallback_canon(
     full_desired: SchemaSnapshot | None = None,
     *,
     has_trgm: bool,
-) -> tuple[dict[str, str], dict[str, str], CanonRows, dict[str, str], set[str]]:
+    missing_exts: tuple[str, ...] = (),
+) -> _FallbackResult:
     eff_full = full_desired if full_desired is not None else batch_desired
     temp_names: dict[str, str] = {}
     idx_alias_map: dict[str, str] = {}
     failed_tables: dict[str, str] = {}
     uncacheable: set[str] = set()
+    unformatted: set[str] = set()
     rows = CanonRows(attrs={}, attrdefs={}, checks={}, indexes={}, policies={})
     try:
         async with pool.transaction(options=TxOptions(max_savepoints=1024)) as tx:
-            temp_names, idx_alias_map, failed_tables, uncacheable = await _stage_temp_objects(
-                tx, batch_desired, eff_full, has_trgm
+            created_exts = (
+                await _stage_missing_extensions(tx, missing_exts) if missing_exts else frozenset()
             )
+            eff_trgm = has_trgm or ("pg_trgm" in created_exts)
+            (
+                temp_names,
+                idx_alias_map,
+                failed_tables,
+                uncacheable,
+                unformatted,
+                rev_sch_map,
+                rev_tmp_map,
+            ) = await _stage_temp_objects(tx, batch_desired, eff_full, eff_trgm)
             if temp_names:
                 has_pols = any(t.policies for t in batch_desired.tables.values())
                 rows = await _fetch_temp_canon_rows(
-                    tx, list(temp_names.values()), include_policies=has_pols
+                    tx,
+                    list(temp_names.values()),
+                    include_policies=has_pols,
+                    reverse_schema_map=rev_sch_map,
+                    reverse_temp_map=rev_tmp_map,
                 )
             _trigger_rollback()
     except _CanonRollbackError:
         pass
-    return temp_names, idx_alias_map, rows, failed_tables, uncacheable
+    return _FallbackResult(
+        temp_names=temp_names,
+        idx_alias_map=idx_alias_map,
+        rows=rows,
+        failed_tables=failed_tables,
+        uncacheable=uncacheable,
+        unformatted=unformatted,
+    )
 
 
 def _store_canon_cache(key: str, tbl: TableSnapshot) -> None:
@@ -718,31 +587,121 @@ def _check_existing_canon_failures(
         )
 
 
+@dataclass(slots=True)
+class _CanonBatchState:
+    has_trgm: bool
+    missing_exts: tuple[str, ...]
+    fallback_exts: tuple[str, ...]
+    key_map: dict[str, str]
+    resolved: dict[str, TableSnapshot]
+    failed_tables: dict[str, str]
+    unformatted_tables: set[str]
+
+
 async def _canonicalize_batch(
     pool: _CanonPool,
     batch: dict[str, TableSnapshot],
     full_desired: SchemaSnapshot,
-    *,
-    has_trgm: bool,
-    key_map: dict[str, str],
-    resolved: dict[str, TableSnapshot],
-    failed_tables: dict[str, str],
+    state: _CanonBatchState,
 ) -> None:
     batch_desired = replace(full_desired, tables=batch)
-    fast = await _try_fast_1rtt_canon(pool, batch_desired, has_trgm)
+    fast = (
+        None
+        if state.missing_exts
+        else await _try_fast_1rtt_canon(pool, batch_desired, state.has_trgm)
+    )
     if fast is not None:
-        temp_names, idx_alias_map, rows, uncacheable = fast
+        temp_names, idx_alias_map, rows, uncacheable, batch_unfmt = fast
         batch_failed: dict[str, str] = {}
     else:
-        temp_names, idx_alias_map, rows, batch_failed, uncacheable = await _run_fallback_canon(
-            pool, batch_desired, full_desired, has_trgm=has_trgm
+        fb = await _run_fallback_canon(
+            pool,
+            batch_desired,
+            full_desired,
+            has_trgm=state.has_trgm,
+            missing_exts=state.fallback_exts,
         )
-    failed_tables.update(batch_failed)
+        temp_names, idx_alias_map, rows = fb.temp_names, fb.idx_alias_map, fb.rows
+        batch_failed, uncacheable, batch_unfmt = fb.failed_tables, fb.uncacheable, fb.unformatted
+    state.failed_tables.update(batch_failed)
+    state.unformatted_tables.update(batch_failed)
+    state.unformatted_tables.update(batch_unfmt)
     for tkey, tbl in batch.items():
         canon_tbl = apply_canon_to_table(tbl, temp_names.get(tkey), rows, idx_alias_map)
-        resolved[tkey] = canon_tbl
+        state.resolved[tkey] = canon_tbl
         if tkey not in batch_failed and tkey not in uncacheable:
-            _store_canon_cache(key_map[tkey], canon_tbl)
+            _store_canon_cache(state.key_map[tkey], canon_tbl)
+
+
+def _schema_columns_sig(desired: SchemaSnapshot) -> str:
+    parts = [
+        f"{k}({','.join(f'{c.name}:{c.pg_type}' for c in t.columns)})"
+        for k, t in sorted(desired.tables.items())
+    ]
+    return ";".join(parts)
+
+
+async def canonicalize_snapshot_with_pg_report(
+    pool: ReadPool,
+    desired: SchemaSnapshot,
+    *,
+    installed_extensions: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+    existing_tables: frozenset[str] | set[str] | None = None,
+) -> tuple[SchemaSnapshot, tuple[str, ...]]:
+    """Canonicalize `desired` with live PG and also return any table keys left unformatted."""
+    if not desired.tables or not isinstance(pool, _CanonPool):
+        return desired, ()
+    installed = frozenset(installed_extensions) if installed_extensions is not None else frozenset()
+    missing_exts = (
+        tuple(sorted(set(desired.extensions) - installed))
+        if installed_extensions is not None
+        else ()
+    )
+    fallback_exts = (
+        missing_exts if installed_extensions is not None else tuple(sorted(desired.extensions))
+    )
+    has_trgm_installed = (
+        "pg_trgm" in installed
+        if installed_extensions is not None
+        else "pg_trgm" in desired.extensions
+    )
+    cache_trgm = has_trgm_installed or ("pg_trgm" in desired.extensions)
+    schema_sig = _schema_columns_sig(desired)
+
+    resolved: dict[str, TableSnapshot] = {}
+    uncached: dict[str, TableSnapshot] = {}
+    key_map: dict[str, str] = {}
+    for tkey, tbl in desired.tables.items():
+        if not _table_needs_canon(tbl):
+            resolved[tkey] = tbl
+            continue
+        ck = _table_canon_key(tbl, has_trgm=cache_trgm, schema_sig=schema_sig)
+        hit = _TABLE_CANON_CACHE.pop(ck, None)
+        if hit is not None:
+            _TABLE_CANON_CACHE[ck] = hit
+            resolved[tkey] = hit
+            continue
+        uncached[tkey] = tbl
+        key_map[tkey] = ck
+
+    if not uncached:
+        return replace(desired, tables=resolved), ()
+
+    state = _CanonBatchState(
+        has_trgm=has_trgm_installed,
+        missing_exts=missing_exts,
+        fallback_exts=fallback_exts,
+        key_map=key_map,
+        resolved=resolved,
+        failed_tables={},
+        unformatted_tables=set(),
+    )
+    items = list(uncached.items())
+    for start in range(0, len(items), _CANON_BATCH_SIZE):
+        batch = dict(items[start : start + _CANON_BATCH_SIZE])
+        await _canonicalize_batch(pool, batch, desired, state)
+    _check_existing_canon_failures(desired, state.failed_tables, existing_tables)
+    return replace(desired, tables=state.resolved), tuple(sorted(state.unformatted_tables))
 
 
 async def canonicalize_snapshot_with_pg(
@@ -753,45 +712,10 @@ async def canonicalize_snapshot_with_pg(
     existing_tables: frozenset[str] | set[str] | None = None,
 ) -> SchemaSnapshot:
     """Canonicalize desired snapshot expressions using live PostgreSQL catalog formatting."""
-    if not desired.tables or not isinstance(pool, _CanonPool):
-        return desired
-    ext_set = set(desired.extensions)
-    if installed_extensions is not None:
-        ext_set.update(installed_extensions)
-    has_trgm = "pg_trgm" in ext_set
-    schema_tables = tuple(sorted(desired.tables))
-
-    resolved: dict[str, TableSnapshot] = {}
-    uncached: dict[str, TableSnapshot] = {}
-    key_map: dict[str, str] = {}
-    for tkey, tbl in desired.tables.items():
-        if not _table_needs_canon(tbl):
-            resolved[tkey] = tbl
-            continue
-        ck = _table_canon_key(tbl, has_trgm=has_trgm, schema_tables=schema_tables)
-        hit = _TABLE_CANON_CACHE.pop(ck, None)
-        if hit is not None:
-            _TABLE_CANON_CACHE[ck] = hit
-            resolved[tkey] = hit
-            continue
-        uncached[tkey] = tbl
-        key_map[tkey] = ck
-
-    if not uncached:
-        return replace(desired, tables=resolved)
-
-    failed_tables: dict[str, str] = {}
-    items = list(uncached.items())
-    for start in range(0, len(items), _CANON_BATCH_SIZE):
-        batch = dict(items[start : start + _CANON_BATCH_SIZE])
-        await _canonicalize_batch(
-            pool,
-            batch,
-            desired,
-            has_trgm=has_trgm,
-            key_map=key_map,
-            resolved=resolved,
-            failed_tables=failed_tables,
-        )
-    _check_existing_canon_failures(desired, failed_tables, existing_tables)
-    return replace(desired, tables=resolved)
+    snap, _ = await canonicalize_snapshot_with_pg_report(
+        pool,
+        desired,
+        installed_extensions=installed_extensions,
+        existing_tables=existing_tables,
+    )
+    return snap

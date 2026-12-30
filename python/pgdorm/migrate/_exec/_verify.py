@@ -1,5 +1,6 @@
 """Schema introspection wrappers, drift checking, role extraction, and dry-run planning."""
 
+import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
@@ -25,6 +26,7 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
     canonicalize_snapshot_with_pg,
+    canonicalize_snapshot_with_pg_report,
     enqueue_pass1_catalog,
     expand_privileges,
     find_live_cross_boundary_fks,
@@ -621,7 +623,7 @@ async def _plan_migration_core(
             check_live=True,
             prefetched_live_fks=live_cfks,
         )
-    canon_desired = await canonicalize_snapshot_with_pg(
+    canon_desired, unformatted_tables = await canonicalize_snapshot_with_pg_report(
         pool,
         desired,
         installed_extensions=frozenset(live.extensions),
@@ -638,17 +640,20 @@ async def _plan_migration_core(
         verify_ops_reach_target(live_for_diff, desired, ops, canonical_desired=canon_desired)
     else:
         ops = diff_snapshots(live_for_diff, desired, canonical_desired=canon_desired)
-    aligned_target = replace(
-        canon_desired,
-        extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
-    )
+    target_snap: SchemaSnapshot | None = canon_desired
+    if unformatted_tables:
+        logging.getLogger(__name__).warning(
+            "Omitted after_snapshot_hash because PostgreSQL could not canonicalize table(s): %s",
+            ", ".join(unformatted_tables),
+        )
+        target_snap = None
     plan = compile_plan(
         ops,
         schema=prim,
         title=title,
         online=policy.online,
         current_snapshot=live,
-        target_snapshot=aligned_target,
+        target_snapshot=target_snap,
         schemas=managed,
     )
     return plan, live, latest, failed_rec

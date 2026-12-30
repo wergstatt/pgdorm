@@ -1,7 +1,7 @@
 """Versioned migration runner (`upgrade_schema`) and chain/schema helpers."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
@@ -152,6 +152,15 @@ def _check_applied_or_skip(
     return False
 
 
+def _check_required_extensions(installed: Sequence[str], required: frozenset[str]) -> None:
+    missing = sorted(required - set(installed))
+    if missing:
+        if len(missing) == 1:
+            raise MigrationError(f"Extension '{missing[0]}' is not installed")
+        joined = ", ".join(f"'{ext}'" for ext in missing)
+        raise MigrationError(f"Extensions {joined} are not installed")
+
+
 async def _verify_before_hash(
     pool: Pool,
     mig: Migration,
@@ -159,6 +168,7 @@ async def _verify_before_hash(
     *,
     managed_schs: tuple[str, ...],
     tracked_roles: frozenset[str],
+    required_extensions: frozenset[str] = frozenset(),
 ) -> None:
     if mig.before_snapshot_hash is None:
         return
@@ -170,10 +180,9 @@ async def _verify_before_hash(
         type_tables=chain.type_tbls,
         tracked_roles=tracked_roles,
     )
+    _check_required_extensions(live_before.extensions, required_extensions)
     bh = live_before.canonical_hash()
-    alt_bh = replace(live_before, extensions=chain.exp_exts).canonical_hash()
-    no_ext_bh = replace(live_before, extensions=()).canonical_hash()
-    if mig.before_snapshot_hash not in (bh, alt_bh, no_ext_bh):
+    if mig.before_snapshot_hash != bh:
         raise DriftError(
             f"Snapshot hash mismatch before migration '{mig.version}': "
             f"expected {mig.before_snapshot_hash[:12]}, got {bh[:12]}",
@@ -283,6 +292,7 @@ async def _apply_single_migration(
     parent_version: str | None = None,
     before_roles: frozenset[str],
     after_roles: frozenset[str],
+    required_extensions: frozenset[str] = frozenset(),
 ) -> MigrationRecord:
     plan = compile_plan(
         mig.ops, schema=chain.prim, version=mig.version, title=mig.title, online=chain.pol.online
@@ -302,7 +312,12 @@ async def _apply_single_migration(
     )
     if not already:
         await _verify_before_hash(
-            pool, mig, chain, managed_schs=managed_schs, tracked_roles=before_roles
+            pool,
+            mig,
+            chain,
+            managed_schs=managed_schs,
+            tracked_roles=before_roles,
+            required_extensions=required_extensions,
         )
     return await _run_compiled_plan(
         pool,
@@ -315,7 +330,6 @@ async def _apply_single_migration(
             expected_after_hash=mig.after_snapshot_hash,
             tracked_roles=after_roles,
             managed_roles=tuple(sorted(after_roles)),
-            expected_extensions=chain.exp_exts,
             already_applied_steps=already,
             managed_schemas=managed_schs,
         ),
@@ -356,9 +370,11 @@ async def _apply_pending_chain(
     active_roles = chain.initial_roles
     applied_records: list[MigrationRecord] = []
     checked_live_fks = False
-    for mig in migs:
+    prior_exts: set[str] = set()
+    for idx, mig in enumerate(migs):
         if eff_target is not None and mig.version > eff_target:
             break
+        mig_exts = {op.name for op in mig.ops if isinstance(op, CreateExtension)}
         before_roles, after_roles = apply_migration_role_delta(active_roles, mig.ops)
         if _check_applied_or_skip(
             mig,
@@ -374,12 +390,17 @@ async def _apply_pending_chain(
                 if rec_existing is not None and rec_existing.managed_roles is not None
                 else after_roles
             )
+            prior_exts.update(mig_exts)
             continue
         if not checked_live_fks:
             await enforce_closed_world_fks(
                 pool, chain.chain_managed, check_live=True, prefetched_live_fks=live_fks
             )
             checked_live_fks = True
+        later_exts = {
+            op.name for later in migs[idx:] for op in later.ops if isinstance(op, CreateExtension)
+        }
+        req_exts = frozenset(prior_exts) | (frozenset(chain.exp_exts) - later_exts)
         rec = await _apply_single_migration(
             pool,
             mig,
@@ -387,10 +408,12 @@ async def _apply_pending_chain(
             parent_version=prev_parent,
             before_roles=before_roles,
             after_roles=after_roles,
+            required_extensions=req_exts,
         )
         applied_records.append(rec)
         prev_parent = rec.version
         active_roles = after_roles
+        prior_exts.update(mig_exts)
     return applied_records
 
 

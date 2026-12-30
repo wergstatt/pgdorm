@@ -275,11 +275,199 @@ async def test_canon_fallback_partial_index_success_and_policy_retry_recovery() 
     )
     snap = pgdm.SchemaSnapshot(schema="public", tables={"secure_tbl": tbl})
     try:
-        _, idx_map, _, failed, _ = await canon_mod._run_fallback_canon(
-            _RetryPool(), snap, has_trgm=False
+        fb = await canon_mod._run_fallback_canon(_RetryPool(), snap, has_trgm=False)
+        assert "secure_tbl:ix_ok" in fb.idx_alias_map
+        assert "secure_tbl:ix_fail" not in fb.idx_alias_map
+        assert "secure_tbl" in fb.failed_tables
+    finally:
+        canon_mod._TABLE_CANON_CACHE.clear()
+
+
+async def test_policy_rewrite_helpers_and_canon_report_unformatted() -> None:
+    canon_mod: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
+    helpers: Any = importlib.import_module("pgdorm.migrate._catalog._canon_helpers")
+    upgrade_mod: Any = importlib.import_module("pgdorm.migrate._exec._upgrade")
+
+    # Schema-prefix rewrite skips literals, comments, type casts, and function calls
+    sql = (
+        "EXISTS (SELECT 1 FROM shop.visit WHERE visit.held = false "
+        "AND visit.kind = 'shop.visit'::shop.visit_kind "
+        "AND shop.helper_fn(visit.id) = 1 /* shop.visit */ "
+        "AND visit.id = note.visit_id)"
+    )
+    rewritten = helpers.rewrite_schema_table_refs(
+        sql, {"shop": "_pgdm_cs_0"}, {"shop": frozenset({"visit", "note"})}
+    )
+    assert "FROM _pgdm_cs_0.visit WHERE" in rewritten
+    assert "'shop.visit'::shop.visit_kind" in rewritten
+    assert "shop.helper_fn(visit.id)" in rewritten
+    assert "/* shop.visit */" in rewritten
+    assert helpers.restore_ephemeral_schemas(rewritten, {"_pgdm_cs_0": "shop"}) == sql
+
+    # pg_temp fallback rewrite preserves implicit alias and restores cleanly
+    temp_sql = helpers.rewrite_to_pg_temp_helpers(
+        "EXISTS (SELECT 1 FROM shop.visit WHERE visit.held = false)",
+        {("shop", "visit"): "_pgdm_ch_0_visit"},
+    )
+    assert "FROM pg_temp._pgdm_ch_0_visit visit WHERE" in temp_sql
+    deparsed = (
+        "(EXISTS (SELECT 1 FROM pg_temp_4._pgdm_ch_0_visit visit WHERE (visit.held = false)))"
+    )
+    restored = helpers.restore_pg_temp_helpers(deparsed, {"_pgdm_ch_0_visit": ("shop", "visit")})
+    assert restored == "(EXISTS (SELECT 1 FROM shop.visit WHERE (visit.held = false)))"
+
+    # Explicit alias is not doubled in pg_temp fallback
+    aliased_sql = helpers.rewrite_to_pg_temp_helpers(
+        "EXISTS (SELECT 1 FROM shop.visit v WHERE v.held = false)",
+        {("shop", "visit"): "_pgdm_ch_0_visit"},
+    )
+    assert "FROM pg_temp._pgdm_ch_0_visit v WHERE" in aliased_sql
+
+    # canonicalize_snapshot_with_pg_report flags unformatted new tables so raw SQL is never hashed
+    canon_mod._TABLE_CANON_CACHE.clear()
+    try:
+        tbl = pgdm.TableSnapshot(
+            name="note",
+            schema="shop",
+            columns=(pgdm.ColumnSnapshot(name="id", pg_type="integer", primary_key=True),),
+            checks=(pgdm.CheckSnapshot(name="ck_id", expr_sql="id > 0"),),
         )
-        assert "secure_tbl:ix_ok" in idx_map
-        assert "secure_tbl:ix_fail" not in idx_map
-        assert "secure_tbl" in failed
+        dep_err = PostgresError(
+            "missing type",
+            fields=PgErrorFields(sqlstate="42704", message='type "custom_enum" does not exist'),
+        )
+        _, unformatted = await canon_mod.canonicalize_snapshot_with_pg_report(
+            _CountingCanonPool(fail_exc=dep_err),
+            pgdm.SchemaSnapshot(schema="shop", tables={"note": tbl}),
+            existing_tables=frozenset(),
+        )
+        assert unformatted == ("note",)
+    finally:
+        canon_mod._TABLE_CANON_CACHE.clear()
+
+    # Required extension check raises a crisp error when declared extension is missing
+    upgrade_mod._check_required_extensions(("plpgsql", "btree_gist"), frozenset({"btree_gist"}))
+    with pytest.raises(pgdm.MigrationError, match=r"Extension 'btree_gist' is not installed"):
+        upgrade_mod._check_required_extensions(("plpgsql",), frozenset({"btree_gist"}))
+    with pytest.raises(
+        pgdm.MigrationError, match=r"Extensions 'btree_gist', 'pg_trgm' are not installed"
+    ):
+        upgrade_mod._check_required_extensions(("plpgsql",), frozenset({"btree_gist", "pg_trgm"}))
+
+
+async def test_canon_fallback_stages_missing_extensions_and_temp_policy_stubs() -> None:
+    canon_mod: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
+    canon_mod._TABLE_CANON_CACHE.clear()
+
+    class _ExtAndSchemaFallbackTx(_StubTx):
+        def __init__(self, *, deny_create_schema: bool, deny_create_ext: bool) -> None:
+            super().__init__()
+            self.ddls: list[str] = []
+            self.deny_create_schema = deny_create_schema
+            self.deny_create_ext = deny_create_ext
+            self.pol_attempts = 0
+
+        async def _execute_ddl(self, ddl: object) -> None:
+            sql = str(getattr(ddl, "sql", ""))
+            self.ddls.append(sql)
+            if self.deny_create_ext and "CREATE EXTENSION" in sql:
+                raise PostgresError(
+                    "permission denied",
+                    fields=PgErrorFields(sqlstate="42501", message="permission denied"),
+                )
+            if self.deny_create_schema and "CREATE SCHEMA" in sql:
+                raise PostgresError(
+                    "permission denied",
+                    fields=PgErrorFields(sqlstate="42501", message="permission denied"),
+                )
+            if "CREATE POLICY" in sql:
+                self.pol_attempts += 1
+                if self.pol_attempts == 1:
+                    raise PostgresError(
+                        "missing col",
+                        fields=PgErrorFields(
+                            sqlstate="42703", message="column visit.held does not exist"
+                        ),
+                    )
+
+    class _Pool:
+        def __init__(self, tx: _ExtAndSchemaFallbackTx) -> None:
+            self.tx = tx
+
+        def transaction(self, *, options: pgd.TxOptions | None = None) -> Any:
+            tx = self.tx
+
+            class _Ctx:
+                async def __aenter__(self) -> _ExtAndSchemaFallbackTx:
+                    return tx
+
+                async def __aexit__(self, *_a: object) -> None:
+                    return None
+
+            return _Ctx()
+
+    visit_tbl = pgdm.TableSnapshot(
+        name="visit",
+        schema="shop",
+        columns=(
+            pgdm.ColumnSnapshot(name="visit_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="held", pg_type="boolean"),
+        ),
+    )
+    note_tbl = pgdm.TableSnapshot(
+        name="note",
+        schema="shop",
+        columns=(
+            pgdm.ColumnSnapshot(name="note_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="visit_id", pg_type="bigint"),
+            pgdm.ColumnSnapshot(name="body", pg_type="text"),
+        ),
+        indexes=(
+            pgdm.IndexSnapshot(
+                name="ix_note_body",
+                columns=("body",),
+                using="gin",
+                opclasses=("gin_trgm_ops",),
+                where_sql="body <> ''",
+            ),
+        ),
+        rls_enabled=True,
+        policies=(
+            pgdm.PolicySnapshot(
+                name="pol_note",
+                cmd=pgdm.enums.PolicyCmd.SELECT,
+                using_sql=(
+                    "EXISTS (SELECT 1 FROM shop.visit WHERE visit.held = false "
+                    "AND visit.visit_id = note.visit_id)"
+                ),
+            ),
+        ),
+    )
+    snap = pgdm.SchemaSnapshot(
+        schema="shop",
+        schemas=("shop",),
+        tables={"visit": visit_tbl, "note": note_tbl},
+        extensions=("pg_trgm",),
+    )
+    try:
+        # 1. CREATE EXTENSION + ephemeral schema _pgdm_cs_0 both succeed
+        tx_ok = _ExtAndSchemaFallbackTx(deny_create_schema=False, deny_create_ext=False)
+        _, unfmt_ok = await canon_mod.canonicalize_snapshot_with_pg_report(
+            _Pool(tx_ok), snap, installed_extensions=frozenset()
+        )
+        assert unfmt_ok == ()
+        assert any("CREATE EXTENSION IF NOT EXISTS" in s and "pg_trgm" in s for s in tx_ok.ddls)
+        assert any("_pgdm_cs_0" in s for s in tx_ok.ddls)
+        assert any("_pgdm_cs_0.visit" in s for s in tx_ok.ddls if "CREATE POLICY" in s)
+
+        # 2. When CREATE EXTENSION & CREATE SCHEMA are denied (42501), trgm index is skipped cleanly
+        #    and policy falls back to pg_temp helper table
+        canon_mod._TABLE_CANON_CACHE.clear()
+        tx_denied = _ExtAndSchemaFallbackTx(deny_create_schema=True, deny_create_ext=True)
+        _, unfmt_denied = await canon_mod.canonicalize_snapshot_with_pg_report(
+            _Pool(tx_denied), snap, installed_extensions=frozenset()
+        )
+        assert unfmt_denied == ("note",)
+        assert any("_pgdm_ch_" in s for s in tx_denied.ddls if "CREATE POLICY" in s)
     finally:
         canon_mod._TABLE_CANON_CACHE.clear()

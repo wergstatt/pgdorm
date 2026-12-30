@@ -227,9 +227,13 @@ _EXTENSION_TYPES: dict[str, frozenset[str]] = {
 }
 
 
+_ALL_EXTENSION_TYPES: frozenset[str] = frozenset().union(*_EXTENSION_TYPES.values())
+
+
 def _is_extension_type(rest: str, extensions: Sequence[str]) -> bool:
+    del extensions
     base = _ARRAY_SUFFIX_RE.sub("", rest).split("(", 1)[0].strip().lower()
-    return any(base in _EXTENSION_TYPES.get(ext.lower(), frozenset()) for ext in extensions)
+    return base in _ALL_EXTENSION_TYPES
 
 
 def canonicalize_type_for_compare(

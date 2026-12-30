@@ -567,9 +567,12 @@ def test_canonical_hash_matches_catalog_equivalent_snapshots_and_rejects_drift()
         replace(live_snap, tables={"item": mutated_prec}),
         replace(live_snap, tables={"item": mutated_expr}),
         replace(live_snap, roles=()),
-        replace(live_snap, extensions=("pg_trgm",)),
     ):
         assert bad_snap.canonical_hash() != base_hash
+
+    # Installed extensions are server-wide and MUST NOT alter the canonical schema hash.
+    assert replace(live_snap, extensions=("pg_trgm", "citext")).canonical_hash() == base_hash
+    assert replace(live_snap, extensions=()).canonical_hash() == base_hash
 
     # Standard SQL single-quoted literals do not treat backslash as an escape character.
     import importlib

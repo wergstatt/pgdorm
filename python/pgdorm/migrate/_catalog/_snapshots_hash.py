@@ -257,20 +257,19 @@ def compute_schema_canonical_hash(
     schema: str,
     schemas: tuple[str, ...],
     tables: Mapping[str, TableSnapshot],
-    extensions: tuple[str, ...],
+    extensions: tuple[str, ...] = (),
     roles: tuple[RoleSnapshot, ...],
     grants: tuple[GrantSnapshot, ...],
 ) -> str:
     """Compute a deterministic SHA-256 hash over catalog-normalized schema state."""
-    filtered_exts = sorted(e for e in extensions if e != "plpgsql")
+    del extensions
     tables_payload = [
-        _canon_table(tbl, default_schema=schema, extensions=extensions)
+        _canon_table(tbl, default_schema=schema, extensions=())
         for tbl in sorted(tables.values(), key=lambda t: (t.schema or schema, t.name))
     ]
     entries: list[tuple[str, object]] = [
         ("schemas", sorted(schemas)),
         ("tables", tables_payload),
-        ("extensions", filtered_exts),
     ]
     if roles:
         entries.append(("roles", [r.to_dict() for r in sorted(roles, key=lambda r: r.name)]))

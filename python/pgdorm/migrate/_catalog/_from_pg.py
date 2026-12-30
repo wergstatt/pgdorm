@@ -5,6 +5,10 @@ from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
 
+from pgdorm.migrate._catalog._canon_helpers import (
+    build_pin_pg_catalog_stmt,
+    build_restore_search_path_stmt,
+)
 from pgdorm.migrate._catalog._from_pg_objects import (
     _build_role_and_grant_selects,
     _parse_roles_and_grants_rows,
@@ -478,7 +482,12 @@ async def _fetch_pass2(
         _build_role_and_grant_selects(existing_schemas, tracked_roles) if tracked_roles else []
     )
     async with pool.pipeline() as pipe:
-        rel_h = _enqueue_rel_queries(pipe, sch_list, rel_oids) if rel_oids else None
+        if rel_oids:
+            pipe.add(build_pin_pg_catalog_stmt())
+            rel_h = _enqueue_rel_queries(pipe, sch_list, rel_oids)
+            pipe.add(build_restore_search_path_stmt())
+        else:
+            rel_h = None
         h_rbac = [pipe.add(q) for q in rbac_selects]
         h_seeds = _enqueue_seed_queries(pipe, seed_targets)
         h_cfks = (

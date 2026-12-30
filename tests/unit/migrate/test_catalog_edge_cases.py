@@ -691,16 +691,16 @@ async def test_snapshot_hashes_and_canon_fallback_index_branches() -> None:
         ),
     )
     snap = pgdm.SchemaSnapshot(schema="public", tables={"t_fb": tbl})
-    _, _, _, failed_tbls, uncacheable = await canon_mod._run_fallback_canon(
+    fb_idx = await canon_mod._run_fallback_canon(
         cast(Any, _StubCanonPool(fail_substrs=("INDEX",))), snap, has_trgm=False
     )
-    assert "t_fb" in failed_tbls
-    assert "t_fb" in uncacheable
-    tnames, _, _, failed_all, _ = await canon_mod._run_fallback_canon(
+    assert "t_fb" in fb_idx.failed_tables
+    assert "t_fb" in fb_idx.uncacheable
+    fb_all = await canon_mod._run_fallback_canon(
         cast(Any, _StubCanonPool(fail_substrs=("CREATE",))), snap, has_trgm=False
     )
-    assert tnames == {}
-    assert "t_fb" in failed_all
+    assert fb_all.temp_names == {}
+    assert "t_fb" in fb_all.failed_tables
 
     packed = canon_mod.pack_canon_rows(
         [], [], [], [], [("t1", "p_using", "a > 0", None), ("t1", "p_check", None, "b > 0")]

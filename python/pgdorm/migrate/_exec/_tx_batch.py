@@ -5,7 +5,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog import (
@@ -53,7 +53,6 @@ class AfterHashCheck:
     expected_hash: str
     ignore_tables: frozenset[str] = frozenset()
     tracked_roles: frozenset[str] = frozenset()
-    expected_extensions: tuple[str, ...] = ()
 
 
 class LeaseHeartbeat:
@@ -162,8 +161,7 @@ async def _verify_after_hash_in_tx(tx: Transaction, check: AfterHashCheck) -> st
         tracked_roles=check.tracked_roles,
     )
     actual_h = live_in_tx.canonical_hash()
-    alt_h = replace(live_in_tx, extensions=check.expected_extensions).canonical_hash()
-    if check.expected_hash not in (actual_h, alt_h):
+    if check.expected_hash != actual_h:
         raise DriftError(
             f"Snapshot hash mismatch after migration '{check.version}': "
             f"expected {check.expected_hash[:12]}, got {actual_h[:12]}",

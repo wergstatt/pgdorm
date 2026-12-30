@@ -73,7 +73,6 @@ def test_canonical_hash_preserves_uncommented_and_tracks_comments() -> None:
                 "unlogged": False,
             }
         ],
-        "extensions": [],
     }
     expected_hash = hashlib.sha256(
         json.dumps(expected_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")

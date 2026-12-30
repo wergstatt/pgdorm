@@ -128,7 +128,6 @@ class PlanRunContext:
     expected_after_hash: str | None = None
     tracked_roles: frozenset[str] = field(default_factory=frozenset)
     managed_roles: tuple[str, ...] | None = None
-    expected_extensions: tuple[str, ...] = ()
     already_applied_steps: Mapping[StepKey, int] = _EMPTY_APPLIED_STEPS
     managed_schemas: tuple[str, ...] = ()
     known_live_indexes: frozenset[tuple[str, str]] | None = None
