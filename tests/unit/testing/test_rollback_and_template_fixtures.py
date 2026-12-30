@@ -289,6 +289,10 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
             await rb.detach_partition(Region, "p1", concurrently=True)
         with pytest.raises(RuntimeError, match="separate connection"):
             await rb.detach_partition(Region, "p1", concurrently=False)
+        with pytest.raises(RuntimeError, match="CONCURRENTLY"):
+            await rb.drop_partition(Region, "p1", concurrently=True)
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.drop_partition(Region, "p1", concurrently=False)
         with pytest.raises(RuntimeError, match="separate connection"):
             await rb.create_all(Region)
         with pytest.raises(RuntimeError, match="separate connection"):

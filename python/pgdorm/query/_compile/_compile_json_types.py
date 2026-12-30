@@ -48,7 +48,9 @@ def col_needs_server_json_fmt(col: ColBase | None) -> bool:
 
 def _fmt_timestamptz_utc_sql(expr: str) -> str:
     return (
-        f"CASE WHEN date_trunc('second', {expr}) = {expr} "
+        f"CASE WHEN {expr} IS NULL THEN NULL "
+        f"WHEN NOT isfinite({expr}) THEN ({expr})::text "
+        f"WHEN date_trunc('second', {expr}) = {expr} "
         f"THEN to_char({expr} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') "
         f"ELSE to_char({expr} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') END"
     )
@@ -58,6 +60,7 @@ def _fmt_interval_iso8601_sql(expr: str) -> str:
     ex = Sql(expr)
     return render_sql_template(
         t"CASE WHEN {ex} IS NULL THEN NULL "
+        t"WHEN NOT isfinite({ex}) THEN ({ex})::text "
         t"WHEN {ex} = interval '0' THEN 'PT0S' "
         t"ELSE (SELECT (CASE WHEN {ex} < interval '0' THEN '-P' ELSE 'P' END) "
         t"|| (CASE WHEN _d > 0 THEN _d::text || 'D' ELSE '' END) "

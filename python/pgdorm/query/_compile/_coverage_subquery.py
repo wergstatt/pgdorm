@@ -91,13 +91,15 @@ def _collect_query_col_tables(q: Executable[object], out: set[str]) -> None:
     elif isinstance(q, SetOp):
         _collect_query_col_tables(q.left, out)
         _collect_query_col_tables(q.right, out)
-    elif isinstance(q, WithQuery):
+    else:
+        assert isinstance(q, WithQuery)
         cte_names = {c.name for c in q.ctes}
         inner_refs: set[str] = set()
         for c in q.ctes:
             if isinstance(c, Cte):
                 _collect_query_col_tables(c.query, inner_refs)
-            elif isinstance(c, RecursiveCte):
+            else:
+                assert isinstance(c, RecursiveCte)
                 _collect_query_col_tables(c.base, inner_refs)
                 _collect_query_col_tables(c.step, inner_refs)
         _collect_query_col_tables(q.query, inner_refs)
@@ -296,10 +298,8 @@ def _emit_nested_corr_subqs(
             else None
         )
         if not isinstance(nested_payload, Select):
-            if isinstance(nested_payload, (SetOp, WithQuery)):
-                state.note_unprobeable(
-                    f"nested_correlated_subquery:{type(nested_payload).__name__}"
-                )
+            assert isinstance(nested_payload, (SetOp, WithQuery))
+            state.note_unprobeable(f"nested_correlated_subquery:{type(nested_payload).__name__}")
             continue
         eff_guard = (
             f"({corr_sql}) AND ({nested_guard})"
@@ -454,8 +454,7 @@ def emit_collected_subquery_probes(
         if id(sq_node) in seen:
             continue
         seen.add(id(sq_node))
-        if not isinstance(sq_node, (ExistsNode, InSubqueryNode, SubqueryNode)):
-            continue
+        assert isinstance(sq_node, (ExistsNode, InSubqueryNode, SubqueryNode))
         _dispatch_subquery_payload(
             sq_node.payload,
             (outer_from, guard_sql),

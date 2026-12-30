@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.model import ColNode, ExprBase, ExprNode, TableInfo
+from pgdorm.model import ColNode, ExprBase, ExprNode
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -12,7 +12,6 @@ from pgdorm.query._ast import (
     MergeWhenClause,
     ReadQuery,
     RecursiveCte,
-    Select,
     WriteCte,
     infer_projected_cols,
     is_concrete_table,
@@ -40,8 +39,7 @@ from pgdorm.query._compile._coverage_joins import (
     wrap_array_cte,
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
-from pgdorm.query._compile._coverage_select import _full_from_clause, emit_select_probes
-from pgdorm.query._compile._coverage_subquery import emit_collected_subquery_probes
+from pgdorm.query._compile._coverage_select import emit_nested_subquery_probes
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._sql_fmt import (
     Sql,
@@ -222,16 +220,6 @@ def _emit_merge_returning(
         extract_value_expr_branches(eff, env=env, guard_sql=active_guard)
 
 
-def _build_merge_probe_remap(stmt: Merge[object, object]) -> dict[str, str]:
-    remap = merge_alias_map(stmt)
-    if stmt.source_rows:
-        row_cls = stmt.source_row_type or type(stmt.source_rows[0])
-        meta = TableInfo.try_of(row_cls)
-        if meta is not None and meta.table and meta.table not in remap:
-            remap[meta.table] = "s"
-    return remap
-
-
 def _emit_merge_subqueries(
     collected_subqs: list[tuple[ExprNode, str | None]],
     from_sql: str,
@@ -242,24 +230,14 @@ def _emit_merge_subqueries(
     parts: list[ProbeCtePart],
     render_subq: SubqRenderer,
 ) -> None:
-    if not collected_subqs:
-        return
-
-    def _emit_sub(sub: object, sp: list[ProbeCtePart]) -> None:
-        if isinstance(sub, Select):
-            emit_select_probes(sub, state, writer, mrg_ctx, sp, render_subq)
-        elif state.query_emitter is not None:
-            state.query_emitter(sub, state, writer, mrg_ctx, sp, render_subq)
-
-    emit_collected_subquery_probes(
+    emit_nested_subquery_probes(
         collected_subqs,
         from_sql,
         state=state,
         writer=writer,
         ctx=mrg_ctx,
         parts=parts,
-        emit_select_fn=_emit_sub,
-        from_builder=lambda s, sw: _full_from_clause(s, sw, render_subq),
+        render_subq=render_subq,
     )
 
 
@@ -286,7 +264,7 @@ def emit_merge_probes(
     join_kw = "FULL JOIN" if has_by_source else "LEFT JOIN"
     unfiltered = bool(stmt.unfiltered_reason)
     scope_preds = merge_target_scope_preds(stmt.table, unfiltered=unfiltered)
-    remap = _build_merge_probe_remap(stmt)
+    remap = merge_alias_map(stmt)
     collected_subqs: list[tuple[ExprNode, str | None]] = []
 
     def _subq_hook(sq: ExprNode, g: str | None) -> None:

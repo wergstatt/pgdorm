@@ -86,6 +86,12 @@ def _needs_catalog_lookup(compiled: object) -> bool:
     )
 
 
+def clear_safe_functions_cache() -> None:
+    """Clear the cached per-pool `pg_catalog.pg_proc` safe-function table."""
+    with _POOL_SAFE_FUNCS_LOCK:
+        _POOL_SAFE_FUNCS.clear()
+
+
 def _cache_put(key: tuple[int, str | None], value: tuple[tuple[str, str], ...]) -> None:
     with _POOL_SAFE_FUNCS_LOCK:
         if key in _POOL_SAFE_FUNCS:

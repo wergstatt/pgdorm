@@ -54,14 +54,14 @@ def build_pin_pg_catalog_stmt() -> Select[tuple[object, ...]]:
     return select_expr(
         func("set_config", "_pgdorm.saved_sp", func("current_setting", "search_path"), True),
         func("set_config", "search_path", "pg_catalog", True),
-    ).allow_unprobeable(reason="pin search_path to pg_catalog for deterministic catalog deparsing")
+    )
 
 
 def build_restore_search_path_stmt() -> Select[tuple[object, ...]]:
     """Restore the transaction-local `search_path` saved by `build_pin_pg_catalog_stmt`."""
     return select_expr(
         func("set_config", "search_path", func("current_setting", "_pgdorm.saved_sp"), True),
-    ).allow_unprobeable(reason="restore search_path after catalog deparsing")
+    )
 
 
 def build_prepend_search_path_stmt(schemas: Sequence[str]) -> Select[tuple[object, ...]]:
@@ -75,14 +75,14 @@ def build_prepend_search_path_stmt(schemas: Sequence[str]) -> Select[tuple[objec
             func("concat_ws", ", ", prefix, func("current_setting", "search_path")),
             True,
         ),
-    ).allow_unprobeable(reason="prepend ephemeral canonicalization schemas to search_path")
+    )
 
 
 def build_restore_policy_search_path_stmt() -> Select[tuple[object, ...]]:
     """Restore `search_path` saved by `build_prepend_search_path_stmt`."""
     return select_expr(
         func("set_config", "search_path", func("current_setting", "_pgdorm.pol_sp"), True),
-    ).allow_unprobeable(reason="restore search_path after ephemeral policy canonicalization")
+    )
 
 
 def _read_quoted_ident(sql: str, pos: int) -> tuple[str, int] | None:

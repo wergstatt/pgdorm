@@ -282,7 +282,7 @@ def resolve_explicit_columns_into(
     for fspec in field_specs:
         key = resolve_model_field_key(fspec, by_name)
         if key is None:
-            if fspec.has_default:
+            if fspec.has_non_none_default:
                 continue
             raise QueryBuildError(
                 f"Field '{fspec.primary_key}' on {model_cls.__name__} "
@@ -416,10 +416,6 @@ def resolve_explicit_columns_with_includes(
         [tuple[str, ...], type[object], Sequence[IncludeSpec]], IncludeSpec | None
     ],
     build_slot_fn: _BuildIncludeSlotFn,
-    match_to_one_fn: Callable[
-        [RowModelField, str, Sequence[IncludeSpec]],
-        tuple[IncludeSpec, type[object], bool] | None,
-    ],
 ) -> tuple[object, tuple[object, ...], tuple[tuple[IncludeSpec, NestedIncludeSlot], ...]]:
     """Validate 1-to-1 parity between `.columns(...)` + `.include(...)` and `model_cls`."""
     proj_map = _index_explicit_columns(columns)
@@ -444,15 +440,6 @@ def resolve_explicit_columns_with_includes(
                 )
             check_to_one_not_collection(fspec, elem_cls, inc)
             slot = build_slot_fn(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
-            inc_slots.append(slot)
-            inc_pairs.append((inc, slot))
-            used_inc.add(inc.alias)
-            field_order.append(fspec.py_name)
-        elif (to_one_hit := match_to_one_fn(fspec, model_cls.__name__, includes)) is not None:
-            inc, inner_cls, is_opt = to_one_hit
-            slot = build_slot_fn(
-                fspec.py_name, inner_cls, inc, as_tuple=False, to_one=True, optional=is_opt
-            )
             inc_slots.append(slot)
             inc_pairs.append((inc, slot))
             used_inc.add(inc.alias)

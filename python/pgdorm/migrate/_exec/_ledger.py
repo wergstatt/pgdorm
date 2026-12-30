@@ -126,11 +126,8 @@ async def maybe_cancel_reclaimed(pool: Pool, rows: Sequence[Sequence[object]]) -
                 .where(
                     PgStatActivity.pid == pid,
                     PgStatActivity.pid != func("pg_backend_pid", returns=int),
-                    PgStatActivity.backend_start == b_start,
-                    PgStatActivity.application_name == lease_app_name(rec_id),
-                )
-                .allow_unprobeable(
-                    reason="cancel verified stale migration backend via pg_stat_activity"
+                    PgStatActivity.backend_start.is_not_distinct_from(b_start),
+                    PgStatActivity.application_name.is_not_distinct_from(lease_app_name(rec_id)),
                 )
             )
 
@@ -222,11 +219,7 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
         )
     )
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.add(
-            select_expr(
-                func("pg_advisory_xact_lock", func("hashtext", _BOOTSTRAP_LOCK_KEY))
-            ).allow_unprobeable(reason="migration bootstrap advisory lock")
-        )
+        pipe.add(select_expr(func("pg_advisory_xact_lock", func("hashtext", _BOOTSTRAP_LOCK_KEY))))
         for q in (*ddl_queries, *seed_queries):
             pipe._enqueue(None, q, with_handle=False)
         pipe.add(layout_stmt)
@@ -369,11 +362,7 @@ async def _acquire_with_parent_check(
 ) -> int:
     async with pool.transaction() as tx:
         async with tx.pipeline() as pipe:
-            pipe.add(
-                select_expr(
-                    func("pg_advisory_xact_lock", func("hashtext", lock_key))
-                ).allow_unprobeable(reason="migration lease advisory lock")
-            )
+            pipe.add(select_expr(func("pg_advisory_xact_lock", func("hashtext", lock_key))))
             h_reclaimed = pipe.add(reclaim_stmt)
             h_latest = pipe.add(latest_by_status_query(eff_schema))
         reclaimed_rows = h_reclaimed.all()

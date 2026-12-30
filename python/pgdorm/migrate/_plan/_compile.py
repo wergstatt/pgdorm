@@ -180,11 +180,7 @@ def _step_protection_event(step: MigrationStep) -> str | None:
     if step.op_kind in _PROTECTION_ADD_KINDS:
         return "add"
     if step.op_kind == "set_append_only":
-        desc = step.description.lower()
-        if desc.startswith("drop "):
-            return "drop"
-        if desc.startswith("create ") and "trigger " in desc:
-            return "add"
+        return "drop" if step.description.lower().startswith("drop ") else "add"
     return None
 
 

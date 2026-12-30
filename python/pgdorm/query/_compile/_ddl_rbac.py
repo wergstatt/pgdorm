@@ -412,9 +412,3 @@ class RbacDdlMixin:
                 "TRIGGER", f"{trg} ON {qual_ident(schema, table)}", if_exists=if_exists
             )
         )
-
-    @classmethod
-    def drop_function(cls, schema: str, name: str, *, if_exists: bool = True) -> Self:
-        return cls(
-            sql=format_ddl_drop("FUNCTION", f"{qual_ident(schema, name)}()", if_exists=if_exists)
-        )

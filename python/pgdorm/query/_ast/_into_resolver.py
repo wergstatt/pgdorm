@@ -1,6 +1,6 @@
 """Nested `.into(RowModel)` resolution for joined tables, outer-join nullability, and includes."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pgdorm.model import (
@@ -345,8 +345,7 @@ def _match_to_one_include(
     if not to_one_incs:
         return None
     inner_cls = unwrap_optional_inner(fspec.annotation)
-    if not isinstance(inner_cls, type):
-        return None
+    assert isinstance(inner_cls, type)
     inc = _match_include(fspec.candidates, inner_cls, to_one_incs)
     if inc is None:
         return None
@@ -629,6 +628,15 @@ def _match_top_include_field(
     return None
 
 
+def _check_proj_include_collisions(
+    proj_map: Mapping[str, object], includes: Sequence[IncludeSpec]
+) -> None:
+    inc_aliases = {inc.alias for inc in includes}
+    for name in proj_map:
+        if name in inc_aliases:
+            raise QueryBuildError(f"Name '{name}' collides between .columns(...) and .include(...)")
+
+
 def _resolve_explicit_with_nested_into(
     model_cls: type[object],
     bindings: Sequence[SourceBinding],
@@ -637,10 +645,7 @@ def _resolve_explicit_with_nested_into(
     outer_aliases: set[str],
 ) -> tuple[object, tuple[object, ...], tuple[tuple[IncludeSpec, NestedIncludeSlot], ...]]:
     proj_map = index_explicit_columns(explicit_columns)
-    inc_aliases = {inc.alias for inc in includes}
-    for name in proj_map:
-        if name in inc_aliases:
-            raise QueryBuildError(f"Name '{name}' collides between .columns(...) and .include(...)")
+    _check_proj_include_collisions(proj_map, includes)
     proj_cols: list[object] = []
     scalars: list[NestedScalarSlot] = []
     children: list[tuple[str, NestedIntoPlan]] = []
@@ -671,7 +676,7 @@ def _resolve_explicit_with_nested_into(
                 children.append((fspec.py_name, child_plan))
                 field_order.append(fspec.py_name)
                 continue
-            if fspec.has_default:
+            if fspec.has_non_none_default:
                 continue
         col_idx = len(proj_cols)
         sc_slot = resolve_scalar_explicit_slot(
@@ -744,7 +749,6 @@ def resolve_select_into(
             is_coll_fn=is_collection_of_model,
             match_inc_fn=_match_include,
             build_slot_fn=_build_include_slot,
-            match_to_one_fn=_match_to_one_include,
         )
     if not bindings and isinstance(root, (Cte, WriteCte, RecursiveCte, CteRef)) and not includes:
         keys = tuple(

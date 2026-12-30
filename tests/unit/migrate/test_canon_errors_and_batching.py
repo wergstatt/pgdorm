@@ -360,16 +360,33 @@ async def test_canon_fallback_stages_missing_extensions_and_temp_policy_stubs() 
     canon_mod._TABLE_CANON_CACHE.clear()
 
     class _ExtAndSchemaFallbackTx(_StubTx):
-        def __init__(self, *, deny_create_schema: bool, deny_create_ext: bool) -> None:
+        def __init__(
+            self,
+            *,
+            deny_create_schema: bool,
+            deny_create_ext: bool,
+            fail_stub: bool = False,
+            fail_policy: bool = False,
+        ) -> None:
             super().__init__()
             self.ddls: list[str] = []
             self.deny_create_schema = deny_create_schema
             self.deny_create_ext = deny_create_ext
+            self.fail_stub = fail_stub
+            self.fail_policy = fail_policy
             self.pol_attempts = 0
 
         async def _execute_ddl(self, ddl: object) -> None:
             sql = str(getattr(ddl, "sql", ""))
             self.ddls.append(sql)
+            if self.fail_stub and "_pgdm_ch_" in sql and "CREATE" in sql:
+                raise PostgresError(
+                    "stub fail", fields=PgErrorFields(sqlstate="42P01", message="stub fail")
+                )
+            if self.fail_policy and sql.startswith("CREATE POLICY"):
+                raise PostgresError(
+                    "pol fail", fields=PgErrorFields(sqlstate="42601", message="pol fail")
+                )
             if self.deny_create_ext and "CREATE EXTENSION" in sql:
                 raise PostgresError(
                     "permission denied",
@@ -469,5 +486,24 @@ async def test_canon_fallback_stages_missing_extensions_and_temp_policy_stubs() 
         )
         assert unfmt_denied == ("note",)
         assert any("_pgdm_ch_" in s for s in tx_denied.ddls if "CREATE POLICY" in s)
+
+        # 3. pg_temp stub failure and temp policy failure are recorded cleanly without crashing
+        canon_mod._TABLE_CANON_CACHE.clear()
+        tx_pol_fail = _ExtAndSchemaFallbackTx(
+            deny_create_schema=True, deny_create_ext=True, fail_stub=True, fail_policy=True
+        )
+        failed: dict[str, str] = {}
+        _, rev = await canon_mod._retry_failed_policies(
+            tx_pol_fail,
+            snap,
+            [("note", "_pgdm_c_0", note_tbl.policies[0])],
+            failed,
+        )
+        assert rev == {}
+        assert "note" in failed
+
+        # 4. _collect_fast_canon_ddls records unformatted table keys for unformatted indexes
+        _, _, _, _, unf, _ = canon_mod._collect_fast_canon_ddls(snap, has_trgm=False)
+        assert "note" in unf
     finally:
         canon_mod._TABLE_CANON_CACHE.clear()

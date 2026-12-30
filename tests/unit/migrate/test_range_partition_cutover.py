@@ -193,3 +193,160 @@ def test_plan_range_partition_cutover_steps_hashes_and_refusals() -> None:
         pgdm.plan_range_partition_cutover(
             cur_with_fk, des, table="event", cut_bound=datetime(2030, 1, 1, tzinfo=UTC)
         )
+
+
+def test_range_partition_cutover_and_ops_maint_edge_branches() -> None:
+    cut_mod = importlib.import_module("pgdorm.migrate._plan._partition_cutover")
+    replay_mod = importlib.import_module("pgdorm.migrate._plan._replay")
+
+    # _parse_range_literals rejects malformed RANGE SQL
+    with pytest.raises(pgdm.MigrationError, match="Unexpected RANGE"):
+        cut_mod._parse_range_literals(pgd.PartitionBounds.default())
+
+    # _resolve_cutover_key falls back when bare name is absent or ambiguous
+    res_missing = cut_mod._resolve_cutover_key(
+        pgdm.SchemaSnapshot(schema="ops", tables={}), {}, "missing"
+    )
+    assert res_missing == (
+        "ops",
+        "missing",
+    )
+
+    cur_tbl = _base_event_table(partitioned=False)
+    des_tbl = _base_event_table(partitioned=True)
+    cur = pgdm.SchemaSnapshot(schema="ops", tables={"event": cur_tbl})
+    des = pgdm.SchemaSnapshot(schema="ops", tables={"event": des_tbl})
+    empty = pgdm.SchemaSnapshot(schema="ops", tables={})
+    cut_dt = datetime(2030, 1, 1, tzinfo=UTC)
+
+    with pytest.raises(pgdm.MigrationError, match="does not exist in current"):
+        pgdm.plan_range_partition_cutover(empty, des, table="event", cut_bound=cut_dt)
+    with pytest.raises(pgdm.MigrationError, match="does not exist in target"):
+        pgdm.plan_range_partition_cutover(cur, empty, table="event", cut_bound=cut_dt)
+    with pytest.raises(pgdm.MigrationError, match="already partitioned"):
+        pgdm.plan_range_partition_cutover(des, des, table="event", cut_bound=cut_dt)
+    with pytest.raises(pgdm.MigrationError, match="not declared with PartitionBy"):
+        pgdm.plan_range_partition_cutover(cur, cur, table="event", cut_bound=cut_dt)
+    des_multi = pgdm.SchemaSnapshot(
+        schema="ops",
+        tables={
+            "event": replace(
+                des_tbl,
+                partition_by=pgdm.PartitionSnapshot(
+                    strategy=PartitionStrategy.RANGE, columns=("at", "event_id")
+                ),
+            )
+        },
+    )
+    with pytest.raises(pgdm.MigrationError, match="single RANGE partition key"):
+        pgdm.plan_range_partition_cutover(cur, des_multi, table="event", cut_bound=cut_dt)
+    with pytest.raises(pgdm.MigrationError, match="cut_bound is required"):
+        pgdm.plan_range_partition_cutover(cur, des, table="event", cut_bound=None)
+    des_bad_key = pgdm.SchemaSnapshot(
+        schema="ops",
+        tables={
+            "event": replace(
+                des_tbl,
+                partition_by=pgdm.PartitionSnapshot(
+                    strategy=PartitionStrategy.RANGE, columns=("missing_col",)
+                ),
+            )
+        },
+    )
+    with pytest.raises(pgdm.MigrationError, match="does not exist on current table"):
+        pgdm.plan_range_partition_cutover(cur, des_bad_key, table="event", cut_bound=cut_dt)
+    des_bad_pk = pgdm.SchemaSnapshot(
+        schema="ops",
+        tables={"event": replace(des_tbl, primary_key_columns=("missing_pk",))},
+    )
+    with pytest.raises(pgdm.MigrationError, match="Target primary key columns"):
+        pgdm.plan_range_partition_cutover(cur, des_bad_pk, table="event", cut_bound=cut_dt)
+
+    # _build_check_expr: nullable MINVALUE, finite lo, and unbounded error
+    assert "IS NOT NULL" in cut_mod._build_check_expr(
+        "at", "MINVALUE", "'2030-01-01'", key_nullable=True
+    )
+    assert ">=" in cut_mod._build_check_expr("at", "'2020-01-01'", "MAXVALUE", key_nullable=False)
+    with pytest.raises(pgdm.MigrationError, match="finite cut_bound"):
+        cut_mod._build_check_expr("at", "MINVALUE", "MAXVALUE", key_nullable=False)
+
+    # Non-colliding index, non-matching grant, and table without primary_key_name
+    cur_extra = replace(
+        cur_tbl,
+        primary_key_name=None,
+        indexes=(
+            *cur_tbl.indexes,
+            pgdm.IndexSnapshot(name="ix__event__archive_only", columns=("at",)),
+        ),
+    )
+    other_grant = pgdm.GrantSnapshot(
+        role="app_role",
+        target_kind=GrantTargetKind.TABLE,
+        schema="ops",
+        table="other_tbl",
+        privileges=(Privilege.SELECT,),
+    )
+    _, cut_no_pk = pgdm.plan_range_partition_cutover(
+        pgdm.SchemaSnapshot(schema="ops", tables={"event": cur_extra}),
+        pgdm.SchemaSnapshot(schema="ops", tables={"event": des_tbl}, grants=(other_grant,)),
+        table="event",
+        cut_bound=cut_dt,
+    )
+    assert not any(
+        isinstance(op, pgdm.DropConstraint) and op.name == "event_pkey" for op in cut_no_pk.ops
+    )
+
+    # detect_drift with 2 tables (1 matching, 1 non-matching) hits diff.py:614->613
+    other_tbl = pgdm.TableSnapshot(
+        name="other_tbl",
+        schema="ops",
+        columns=(pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+        primary_key_columns=("id",),
+    )
+    drift2 = pgdm.detect_drift(
+        pgdm.SchemaSnapshot(schema="ops", tables={"event": des_tbl, "other_tbl": other_tbl}),
+        pgdm.SchemaSnapshot(schema="ops", tables={"event": cur_tbl, "other_tbl": other_tbl}),
+    )
+    assert any(it.kind == "partition_by_mismatch" for it in drift2.items)
+
+    # _ReplayState._is_attached_partition matches bare table ref across schema
+    st = replay_mod._ReplayState("public", None)
+    st.attached_partitions.add(("ops", "event_legacy"))
+    assert st._is_attached_partition(("public", "event_legacy"), "event_legacy", None) is True
+
+    # AttachPartition & SyncIdentitySequence & AddPrimaryKey & AlterConstraintDeferrable guards
+    with pytest.raises(ValueError, match="non-empty part_schema"):
+        pgdm.AttachPartition(table="ops.event", partition="p1", part_schema="  ", is_default=True)
+    with pytest.raises(ValueError, match="not both"):
+        pgdm.AttachPartition(
+            table="ops.event", partition="p1", bounds=pgd.PartitionBounds.default(), is_default=True
+        )
+    ap_def = pgdm.AttachPartition(
+        table="ops.event", partition="ops.p1", bounds=pgd.PartitionBounds.default()
+    )
+    assert ap_def.is_default is True
+    assert ap_def.part_schema == "ops"
+    assert ap_def.partition == "p1"
+    with pytest.raises(ValueError, match="both is_default"):
+        pgdm.AttachPartition(
+            table="ops.event", partition="p1", for_values="DEFAULT", is_default=True
+        )
+    with pytest.raises(ValueError, match="requires either"):
+        pgdm.AttachPartition(table="ops.event", partition="p1")
+    sync_self = pgdm.SyncIdentitySequence(table="ops.event", column="event_id")
+    plan_sync = pgdm.compile_plan((sync_self,), schema="ops")
+    assert "pg_get_serial_sequence" in plan_sync.steps[0].sql
+    op_base = importlib.import_module("pgdorm.migrate._plan._op_base")
+    assert sync_self._requires(
+        op_base.OpContext(
+            op_kind="sync_identity_sequence", default_schema="ops", schema="ops", table="event"
+        )
+    )
+    with pytest.raises(ValueError, match="non-empty index name"):
+        pgdm.AddPrimaryKey(
+            table="ops.event", name="event_pkey", columns=("event_id",), using_index="  "
+        )
+    with pytest.raises(ValueError, match="requires deferrable=True"):
+        pgdm.AlterConstraintDeferrable(
+            table="ops.event", name="fk_x", deferrable=False, initially_deferred=True
+        )

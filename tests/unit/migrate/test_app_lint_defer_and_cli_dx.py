@@ -108,3 +108,51 @@ async def test_cli_dx_upgrade_to_param_new_stub_and_readable_drift(
     assert "PolicySnapshot(" not in items[0].detail
     assert "own" in items[0].detail
     assert Region.__pg_meta__.table == "region"
+
+
+async def test_migration_app_upgrade_guards_verify_extract_and_from_tables_roles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from_tables = importlib.import_module("pgdorm.migrate._catalog._from_tables")
+    ver_mod = importlib.import_module("pgdorm.migrate._plan._versioning")
+    from types import SimpleNamespace
+
+    # 1. MigrationApp.upgrade rejects conflicting to= and target_version=
+    app = pgdm.MigrationApp(tables=(Region,), schema="core")
+    with pytest.raises(ValueError, match="conflicting to="):
+        await app.upgrade(object(), to="001", target_version="002")  # ty: ignore[invalid-argument-type]
+
+    # 2. _unpack_tables_arg handles HasRolesProto (no role_grants) and bare HasTablesProto
+    r1 = pgd.Role("app_ro_1")
+    only_roles = SimpleNamespace(tables=(Region,), roles=(r1,), extensions=())
+    bare_tables = SimpleNamespace(tables=(Region,), extensions=())
+    _, rg1, _, _ = _verify._unpack_tables_arg(only_roles)
+    _, rg2, _, _ = _verify._unpack_tables_arg(bare_tables)
+    assert r1 in rg1
+    assert rg1[r1] == ()
+    assert rg2 == {}
+
+    # 3. _summarize_drift_op falls back to repr(op) when step descriptions are empty
+    monkeypatch.setattr(
+        _verify,
+        "compile_plan",
+        lambda *_a, **_kw: SimpleNamespace(steps=(SimpleNamespace(description=""),)),
+    )
+    assert "CreateSchema" in _verify._summarize_drift_op(pgdm.CreateSchema(schema="core"), "core")
+
+    # 4. _from_tables role merging: Mapping input, empty-grant merge, conflicting Role def
+    r_login = pgd.Role("dup_role", required_settings=(pgd.setting("app.tid", int),))
+    r_nologin = pgd.Role("dup_role")
+    g_schema = pgd.Grant.schema("core")
+    snap_map = from_tables.snapshot_from_tables(Region, schema="core", roles={r_login: (g_schema,)})
+    assert any(r.name == "dup_role" for r in snap_map.roles)
+    assert from_tables._iter_role_entries({r_login: (g_schema,)}) == [(r_login, (g_schema,))]
+    snap_keep = from_tables.snapshot_from_tables(
+        Region, schema="core", roles=[(r_login, (g_schema,)), (r_login, ())]
+    )
+    assert any(g.role == "dup_role" for g in snap_keep.grants)
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+        from_tables.snapshot_from_tables(Region, schema="core", roles=(r_login, r_nologin))
+
+    # 5. discover_migration_files(package=...) works on an existing package
+    assert ver_mod.discover_migration_files(package="pgdorm.testing") == ()

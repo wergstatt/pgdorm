@@ -131,3 +131,25 @@ def test_client_json_matches_pydantic_dump_json_and_roundtrips_via_validate_json
     dc_bytes = hydrate.rows_to_json_bytes([raw_tuple_row], dto_cols, target=_RichDcDto, single=True)
     assert json.loads(pyd_bytes) == json.loads(dc_bytes)
     assert TypeAdapter(_RichPydDto).validate_json(dc_bytes) == pyd_dto
+
+
+def test_server_json_types_arrays_ranges_and_non_table_fallbacks() -> None:
+    jt = importlib.import_module("pgdorm.query._compile._compile_json_types")
+    jo = importlib.import_module("pgdorm.query._compile._compile_json_obj")
+    hydrate = importlib.import_module("pgdorm.runtime._primitives._hydrate")
+
+    assert jo.table_has_secrets_or_sti(object, include_secrets=False) is False
+    assert jt.format_server_json_col("x", None, include_secrets=False) == "x"
+    assert jt.format_server_json_pg_type("x", "numeric") == "(x)::text"
+    assert jt.format_server_json_pg_type("x", "numeric[]") == "(x)::text[]"
+    assert "array_agg" in jt.format_server_json_pg_type("x", "timestamptz[]")
+    assert "array_agg" in jt.format_server_json_pg_type("x", "interval[]")
+    assert "json_agg" in jt.format_server_json_pg_type("x", "tstzrange[]")
+    assert jt.format_server_json_pg_type("x", "text[]") == "x"
+    assert "lower_inc" in jt.format_server_json_pg_type("x", "int4range")
+
+    # _format_temporal_json covers both aware and naive datetime
+    aware = datetime(2030, 1, 1, 12, 0, 0, tzinfo=UTC)
+    naive = datetime(2030, 1, 1, 12, 0, 0)
+    assert hydrate._format_temporal_json(aware) == "2030-01-01T12:00:00Z"
+    assert hydrate._format_temporal_json(naive) == "2030-01-01T12:00:00"

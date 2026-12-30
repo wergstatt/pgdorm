@@ -124,7 +124,7 @@ async def _drop_added_constraint(
     prelude = select_expr(
         func("set_config", "lock_timeout", lock_policy.lock_timeout, True),
         func("set_config", "statement_timeout", lock_policy.statement_timeout, True),
-    ).allow_unprobeable(reason="constraint validation cleanup timeouts")
+    )
     cq = CompiledQuery(sql=ddl.sql, params=(), op_tag="ddl", cacheable=False)
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.add(prelude)

@@ -235,7 +235,8 @@ def plan_rbac_bootstrap_ddls(
 
 async def _exec_ddl_if_absent(engine: PoolEngine, ddl: CompiledDdl) -> bool:
     """Execute a CREATE ROLE/POLICY DDL, returning False on duplicate object (42710/23505 race)."""
-    for attempt in range(4):
+    attempt = 0
+    while True:
         try:
             await execute_standalone_ddl(engine, ddl)
         except PostgresError as exc:
@@ -246,11 +247,11 @@ async def _exec_ddl_if_absent(engine: PoolEngine, ddl: CompiledDdl) -> bool:
                 and exc.sqlstate == "XX000"
                 and "tuple concurrently updated" in exc.message.lower()
             ):
+                attempt += 1
                 continue
             raise
         else:
             return True
-    return False
 
 
 async def ensure_roles_exist(engine: PoolEngine, role_ddls: Sequence[CompiledDdl]) -> list[str]:

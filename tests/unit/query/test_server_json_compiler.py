@@ -162,7 +162,7 @@ def test_flat_server_json_secrets_sti_aliases_and_dml_returning() -> None:
     )
     exp_sql = pgd.compile(exp_q).wrap_server_json(single=False).sql
     assert "'secret_iban', CASE WHEN _pgdorm_j.secret_iban IS NOT NULL THEN '<redacted>'" in exp_sql
-    assert _cjo._resolve_proj_col(Dormitory.code.alias("c"), 0, {}) == ("c", None)
+    assert _cjo._resolve_proj_col(Dormitory.code.alias("c"), 0, {}) == ("c", None, None)
 
     # 4. Flat .into(PydanticDto) with Field(alias=...) remaps JSON output keys
     alias_q = pgd.select(Guest).into(_AliasedGuestDto)

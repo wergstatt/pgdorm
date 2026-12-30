@@ -580,3 +580,38 @@ def test_canonical_hash_matches_catalog_equivalent_snapshots_and_rejects_drift()
     norm_mod = importlib.import_module("pgdorm.migrate._catalog._norm_types")
     assert norm_mod.next_quoted_end("'a\\' AND b = 1", 0) == 4
     assert norm_mod.split_top_level_commas("'a\\', 'b'") == ["'a\\'", "'b'"]
+
+
+def test_canon_helpers_and_from_pg_parse_edge_cases() -> None:
+    import importlib
+
+    ch = importlib.import_module("pgdorm.migrate._catalog._canon_helpers")
+    parse_mod = importlib.import_module("pgdorm.migrate._catalog._from_pg_parse")
+
+    assert ch.pg_quote_ident("select") == '"select"'
+    assert ch.pg_quote_ident('a"b') == '"a""b"'
+    assert ch._read_ident("", 0) is None
+    assert ch._read_ident('"my""tbl" x', 0) == ('my"tbl', 9)
+    assert ch._read_ident('"unterminated', 0) is None
+    assert ch._skip_literal_or_comment("-- line comment\nSELECT 1", 0) == 16
+    assert ch._skip_literal_or_comment("-- eof comment", 0) == 14
+
+    assert ch.rewrite_schema_table_refs("SELECT 1", {}, {}) == "SELECT 1"
+    assert ch.restore_ephemeral_schemas("SELECT 1", {}) == "SELECT 1"
+    assert ch.rewrite_to_pg_temp_helpers("SELECT 1", {}) == "SELECT 1"
+    assert ch.restore_pg_temp_helpers("SELECT 1", {}) == "SELECT 1"
+
+    tmap = {("shop", "visit"): "_pgdm_ch_0"}
+    assert ch._needs_implicit_alias("shop.visit", 10) is True
+    assert ch._needs_implicit_alias("shop.visit + 1", 10) is True
+    assert ch._format_pg_temp_ref("shop.visit.id", "visit", 10, "_pgdm_ch_0") == "visit"
+    rewritten = ch.rewrite_to_pg_temp_helpers(
+        "'shop.visit' -- shop.visit\nFROM shop.visit WHERE shop.visit.id = 1", tmap
+    )
+    assert "'shop.visit'" in rewritten
+    assert "pg_temp._pgdm_ch_0 visit" in rewritten
+    assert "visit.id = 1" in rewritten
+
+    # _qualify_live_type qualifies bare custom types in non-public schemas
+    assert parse_mod._qualify_live_type("status_enum", "billing") == "billing.status_enum"
+    assert parse_mod._qualify_live_type("status_enum[]", "billing") == "billing.status_enum[]"

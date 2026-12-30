@@ -18,7 +18,6 @@ from pgdorm.query._ast import (
     InsertFromSelect,
     InsertMany,
     RecursiveCte,
-    Select,
     Update,
 )
 from pgdorm.query._clauses import quote_ident, quote_sql_str
@@ -41,8 +40,7 @@ from pgdorm.query._compile._coverage_joins import (
     wrap_array_cte,
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
-from pgdorm.query._compile._coverage_select import _full_from_clause, emit_select_probes
-from pgdorm.query._compile._coverage_subquery import emit_collected_subquery_probes
+from pgdorm.query._compile._coverage_select import emit_nested_subquery_probes
 from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
 from pgdorm.query._compile._row_extract import extract_row_dict
 from pgdorm.query._compile._sql_fmt import (
@@ -117,24 +115,14 @@ def _emit_dml_subqueries(
     parts: list[ProbeCtePart],
     render_subq: SubqRenderer,
 ) -> None:
-    if not collected:
-        return
-
-    def _emit_sub(sub: object, sp: list[ProbeCtePart]) -> None:
-        if isinstance(sub, Select):
-            emit_select_probes(sub, state, writer, ctx, sp, render_subq)
-        elif state.query_emitter is not None:
-            state.query_emitter(sub, state, writer, ctx, sp, render_subq)
-
-    emit_collected_subquery_probes(
+    emit_nested_subquery_probes(
         collected,
         outer_from,
         state=state,
         writer=writer,
         ctx=ctx,
         parts=parts,
-        emit_select_fn=_emit_sub,
-        from_builder=lambda s, sw: _full_from_clause(s, sw, render_subq),
+        render_subq=render_subq,
     )
 
 
@@ -168,7 +156,7 @@ def emit_update_delete_probes(
     writer: SqlWriter,
     ctx: NullContext,
     parts: list[ProbeCtePart],
-    render_subq: SubqRenderer | None = None,
+    render_subq: SubqRenderer,
     *,
     probe_dml_match: bool = False,
 ) -> None:
@@ -223,6 +211,10 @@ def emit_update_delete_probes(
             )
             where_raw_sql = w.render_expr(w_node)
             where_guard = f"({where_raw_sql}) IS TRUE"
+
+        _emit_dml_set_and_returning(stmt, returning_items, env, where_guard)
+        if items:
+            parts.append(wrap_array_cte(len(parts), items, from_sql))
         if probe_dml_match:
             _emit_dml_match_probe_cte(
                 state,
@@ -232,20 +224,15 @@ def emit_update_delete_probes(
                 from_sql=from_sql,
                 where_sql=where_raw_sql,
             )
-
-        _emit_dml_set_and_returning(stmt, returning_items, env, where_guard)
-        if items:
-            parts.append(wrap_array_cte(len(parts), items, from_sql))
-        if render_subq is not None:
-            _emit_dml_subqueries(
-                collected_subqs,
-                from_sql,
-                state=state,
-                writer=w,
-                ctx=dml_ctx,
-                parts=parts,
-                render_subq=render_subq,
-            )
+        _emit_dml_subqueries(
+            collected_subqs,
+            from_sql,
+            state=state,
+            writer=w,
+            ctx=dml_ctx,
+            parts=parts,
+            render_subq=render_subq,
+        )
 
 
 def _insert_source_cte_sql(

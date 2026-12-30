@@ -274,10 +274,12 @@ def validate_from_select_sti_disc(
         proj = sel.explicit_columns[idx]
         if isinstance(proj, AliasedExpr):
             proj = proj.inner
-        if isinstance(proj, ExprBase):
-            node = proj.to_expr_node()
-            if isinstance(node, LitNode) and node.value == meta.variant:
-                return
+        if (
+            isinstance(proj, ExprBase)
+            and isinstance(node := proj.to_expr_node(), LitNode)
+            and node.value == meta.variant
+        ):
+            return
     raise QueryBuildError(
         f"Insert.from_select() into STI variant {table.__name__} cannot assign a different "
         f"value to discriminator column {disc_col!r} (expected {meta.variant!r}); "

@@ -12,6 +12,7 @@ from pgdorm.model import (
 from pgdorm.query._ast import (
     Cte,
     CteRef,
+    Executable,
     RecursiveCte,
     Select,
     is_concrete_table,
@@ -528,6 +529,39 @@ def _emit_lateral_inner_probes(
             state.note_unprobeable(f"lateral_subquery:{type(lat.source.query).__name__}")
 
 
+def emit_nested_subquery_probes(
+    collected_subqs: list[tuple[ExprNode, str | None]],
+    outer_from: str,
+    *,
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+    parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
+) -> None:
+    """Emit probes for subqueries collected inside a SELECT, DML, or MERGE statement."""
+    if not collected_subqs:
+        return
+
+    def _emit_sub(sub: Executable[object], sp: list[ProbeCtePart]) -> None:
+        if state.query_emitter is not None:
+            state.query_emitter(sub, state, writer, ctx, sp, render_subq)
+        else:
+            assert isinstance(sub, Select)
+            emit_select_probes(sub, state, writer, ctx, sp, render_subq)
+
+    emit_collected_subquery_probes(
+        collected_subqs,
+        outer_from,
+        state=state,
+        writer=writer,
+        ctx=ctx,
+        parts=parts,
+        emit_select_fn=_emit_sub,
+        from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+    )
+
+
 def _emit_select_subqueries(
     collected_subqs: list[tuple[ExprNode, str | None]],
     outer_from: str,
@@ -538,21 +572,14 @@ def _emit_select_subqueries(
     parts: list[ProbeCtePart],
     render_subq: SubqRenderer,
 ) -> None:
-    def _emit_sub(sub: object, sp: list[ProbeCtePart]) -> None:
-        if isinstance(sub, Select):
-            emit_select_probes(sub, state, writer, sel_ctx, sp, render_subq)
-        elif state.query_emitter is not None:
-            state.query_emitter(sub, state, writer, sel_ctx, sp, render_subq)
-
-    emit_collected_subquery_probes(
+    emit_nested_subquery_probes(
         collected_subqs,
         outer_from,
         state=state,
         writer=writer,
         ctx=sel_ctx,
         parts=parts,
-        emit_select_fn=_emit_sub,
-        from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+        render_subq=render_subq,
     )
 
 

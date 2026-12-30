@@ -85,7 +85,7 @@ class RowModelField:
     py_name: str
     candidates: tuple[str, ...]
     annotation: object
-    has_default: bool = False
+    has_non_none_default: bool = False
 
     @property
     def primary_key(self) -> str:
@@ -130,6 +130,27 @@ def _pydantic_field_candidates(py_name: str, info: object) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _extract_pydantic_field_specs(
+    cls: type[object], hints: Mapping[str, object]
+) -> tuple[RowModelField, ...]:
+    from pydantic import BaseModel  # noqa: PLC0415
+
+    assert issubclass(cls, BaseModel)
+    return tuple(
+        RowModelField(
+            py_name=name,
+            candidates=_pydantic_field_candidates(name, info),
+            # typing-boundary: dynamic Pydantic model_fields annotation fallback
+            annotation=hints.get(name, info.annotation if info.annotation is not None else Any),
+            has_non_none_default=(
+                not info.is_required()
+                and (info.default_factory is not None or info.default is not None)
+            ),
+        )
+        for name, info in cls.model_fields.items()
+    )
+
+
 def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...]:
     """Extract ordered `RowModelField` specs with alias/validation_alias candidates."""
     hints = _safe_type_hints(cls)
@@ -139,8 +160,8 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
                 py_name=f.name,
                 candidates=(f.name,),
                 annotation=hints.get(f.name, f.type),
-                has_default=(
-                    f.default is not dataclasses.MISSING
+                has_non_none_default=(
+                    (f.default is not dataclasses.MISSING and f.default is not None)
                     or f.default_factory is not dataclasses.MISSING
                 ),
             )
@@ -156,27 +177,12 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
                 candidates=(name,),
                 # typing-boundary: untyped NamedTuple field defaults to Any
                 annotation=hints.get(name, Any),
-                has_default=name in nt_defaults,
+                has_non_none_default=name in nt_defaults and nt_defaults[name] is not None,
             )
             for name in cls._fields
         )
     if is_pydantic_row_model(cls):
-        from pydantic import BaseModel  # noqa: PLC0415
-
-        assert issubclass(cls, BaseModel)
-        out: list[RowModelField] = []
-        for name, info in cls.model_fields.items():
-            # typing-boundary: dynamic Pydantic model_fields annotation fallback
-            ann = hints.get(name, info.annotation if info.annotation is not None else Any)
-            out.append(
-                RowModelField(
-                    py_name=name,
-                    candidates=_pydantic_field_candidates(name, info),
-                    annotation=ann,
-                    has_default=not info.is_required(),
-                )
-            )
-        return tuple(out)
+        return _extract_pydantic_field_specs(cls, hints)
     raise TypeError(
         f"into() requires a @dataclass, NamedTuple, or Pydantic BaseModel, got {cls.__name__}"
     )

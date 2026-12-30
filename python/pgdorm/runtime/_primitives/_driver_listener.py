@@ -155,9 +155,9 @@ class RawListener:
                 conn = await self._connect_fn()
                 await _subscribe_and_verify_direct(conn, self._channels)
             except _ListenPoolerModeError:
-                if conn is not None:
-                    with contextlib.suppress(OSError):
-                        conn.close()
+                assert conn is not None
+                with contextlib.suppress(OSError):
+                    conn.close()
                 self._closed = True
                 raise
             except OSError, ConnectionError, RuntimeError, TimeoutError:

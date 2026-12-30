@@ -145,25 +145,26 @@ async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgConta
 
 async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_cov(
     pg_info: PgContainerInfo,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     direct_dsn = direct_db_dsn(pg_info)
     testing_mod = importlib.import_module("pgdorm.testing")
+    fixtures_mod = importlib.import_module("pgdorm.testing._fixtures")
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(fixtures_mod, "uuid4", lambda: SimpleNamespace(hex="dropfail0001ffff"))
+    expected_db = "pgdorm_iso_dropfail0001"
 
     async with await pgd.Pool.connect(direct_dsn, max_size=2) as admin:
-        before_dbs = {
-            row[0]
-            for row in await admin.all(pgd.select(PgDatabase).columns(PgDatabase.datname))
-            if str(row[0]).startswith("pgdorm_iso_")
-        }
         with pytest.raises(ValueError, match="max_size"):
             async with isolated_db(direct_dsn, max_size=-1):
                 pass  # pragma: no cover
-        after_dbs = {
-            row[0]
-            for row in await admin.all(pgd.select(PgDatabase).columns(PgDatabase.datname))
-            if str(row[0]).startswith("pgdorm_iso_")
-        }
-        assert after_dbs == before_dbs
+        remaining_dbs = await admin.all(
+            pgd.select(PgDatabase)
+            .columns(PgDatabase.datname)
+            .where(PgDatabase.datname == expected_db)
+        )
+        assert remaining_dbs == []
 
         # Schema fallback cleanup when Pool.connect fails after CREATE SCHEMA.
         bad_schema = "t_connect_fail_cleanup"

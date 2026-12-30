@@ -36,8 +36,8 @@ def _collect_expr_cte_refs(node: ExprNode, out: set[str], visited: set[int]) -> 
     if isinstance(node, (ExistsNode, InSubqueryNode, SubqueryNode)):
         if isinstance(node, InSubqueryNode):
             _collect_expr_cte_refs(node.left, out, visited)
-        if isinstance(node.payload, Executable):
-            _collect_stmt_cte_refs(node.payload, out, visited)
+        assert isinstance(node.payload, Executable)
+        _collect_stmt_cte_refs(node.payload, out, visited)
         return
     for child in node.children():
         _collect_expr_cte_refs(child, out, visited)
@@ -113,8 +113,6 @@ def analyze_write_with(stmt: WriteWithQuery[object]) -> WriteWithPlan:
     cte_order: list[str] = []
 
     for cte in stmt.ctes:
-        if not isinstance(cte, (Cte, RecursiveCte, WriteCte)):
-            continue
         refs = collect_referenced_cte_names(cte)
         dep = _first_dep(refs, cte_order, tainted)
         cte_order.append(cte.name)

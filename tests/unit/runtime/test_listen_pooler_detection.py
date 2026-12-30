@@ -83,3 +83,69 @@ async def test_listener_rejects_transaction_pooler_on_initial_and_reconnect() ->
     with pytest.raises(RuntimeError, match=r"LISTEN requires pool_mode='direct'.*DualPool"):
         await listener_rc._reconnect()
     assert pooled_closed
+
+
+async def test_listener_and_doctor_edge_branches() -> None:
+    import importlib
+    from types import SimpleNamespace
+
+    import pgdorm as pgd
+
+    dl = importlib.import_module("pgdorm.runtime._primitives._driver_listener")
+    doc = importlib.import_module("pgdorm.runtime._pool._doctor")
+
+    # extract_live_backend_pid on empty rows -> None
+    assert dl.extract_live_backend_pid(SimpleNamespace(rows=())) is None
+
+    # _subscribe_and_verify_direct with handshake_pid=0 and no channels returns early
+    called = False
+
+    class _ZeroConn:
+        handshake = SimpleNamespace(backend_pid=0)
+
+        async def execute_batch(self, _stmts: object) -> list[object]:
+            nonlocal called
+            called = True
+            return []
+
+    await dl._subscribe_and_verify_direct(_ZeroConn(), ())
+    assert called is False
+
+    # _ensure_connected: closed & auto_reconnect=False -> None; _reconnect() False -> None
+    lst_closed = dl.RawListener(None, [], connect_fn=lambda: None, auto_reconnect=False)
+    lst_closed._closed = True
+    assert await lst_closed._ensure_connected() is None
+
+    lst_rc_false = dl.RawListener(None, [], connect_fn=lambda: None, auto_reconnect=True)
+    lst_rc_false._closed = True
+    assert await lst_rc_false._ensure_connected() is None
+
+    # _recv_once returns pending gap immediately, or (False, None) when conn is None
+    lst_gap = dl.RawListener(None, [], connect_fn=lambda: None, auto_reconnect=False)
+    lst_gap._closed = True
+    lst_gap._pending_gap = dl.ListenGap(channels=("ch",))
+    assert await lst_gap._recv_once(timeout_s=0.1) == (
+        False,
+        dl.ListenGap(channels=("ch",)),
+    )
+    assert await lst_gap._recv_once(timeout_s=0.1) == (False, None)
+
+    # doctor check_pooler_mode skips when pg_backend_pid returns empty row
+    class _EmptyPidConn:
+        handshake = SimpleNamespace(backend_pid=1234)
+
+        async def execute_batch(self, _stmts: object) -> list[object]:
+            return [SimpleNamespace(rows=())]
+
+    class _EmptyPidPool:
+        class _Engine:
+            async def acquire(self) -> _EmptyPidConn:
+                return _EmptyPidConn()
+
+            def release(self, _conn: object) -> None:
+                return None
+
+        _engine = _Engine()
+
+    chk = await doc._probe_pooler_mode(_EmptyPidPool())
+    assert chk.status == pgd.enums.CheckStatus.SKIP

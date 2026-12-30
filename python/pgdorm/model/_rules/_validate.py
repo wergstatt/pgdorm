@@ -40,16 +40,10 @@ def _dedup_role_grants(
             raise SchemaLintError(f"Registry roles must be pg.Role instances, got {role!r}")
         norm_grants = validate_role_grants(raw_grants)
         prev = by_name.get(role.name)
-        if prev is not None:
-            if prev != role:
-                raise SchemaLintError(
-                    f"Conflicting pg.Role definitions for '{role.name}': {prev!r} vs {role!r}"
-                )
-            if frozenset(grants_by_name[role.name]) != frozenset(norm_grants):
-                raise SchemaLintError(
-                    f"Conflicting grants for pg.Role '{role.name}': "
-                    f"{grants_by_name[role.name]!r} vs {norm_grants!r}"
-                )
+        if prev is not None and prev != role:
+            raise SchemaLintError(
+                f"Conflicting pg.Role definitions for '{role.name}': {prev!r} vs {role!r}"
+            )
         by_name[role.name] = role
         grants_by_name[role.name] = norm_grants
     return by_name, grants_by_name

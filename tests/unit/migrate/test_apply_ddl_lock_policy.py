@@ -116,3 +116,82 @@ async def test_ddl_ops_helpers_prepend_lock_timeout() -> None:
         eng, DoorEvent, "door_event_2025_01", concurrently=False, lock_timeout="250ms"
     )
     assert any("lock_timeout" in sql for sql in seen[0])
+
+
+async def test_apply_ddl_empty_non_tx_retry_caller_tx_timeout_and_tx_batch_55006() -> None:
+    # 1. Empty ops returns empty plan immediately without hitting DB
+    eng_unused = FakeEngine(lambda: FakeConn(lambda _s: []))
+    pool_unused = _make_pool(eng_unused)
+    empty_plan = await pgdm.apply_ddl(pool_unused, schema="core")
+    assert empty_plan.steps == ()
+
+    # 2. Non-transactional CREATE INDEX CONCURRENTLY retries 55P03 and raises MigrationLockError
+    conc_ix = pgdm.CreateIndex(
+        table="core.region",
+        index=pgdm.IndexSnapshot(name="ix_region_code", columns=("code",)),
+    )
+    attempts = 0
+
+    def _retry_once(stmts: list[object]) -> list[object]:
+        nonlocal attempts
+        if any("CREATE INDEX" in str(getattr(s, "sql", "")) for s in stmts):
+            attempts += 1
+            if attempts == 1:
+                raise wire_err("55P03", "canceling statement due to lock timeout")
+        return [empty_res() for _ in stmts]
+
+    pool_retry = _make_pool(FakeEngine(lambda: FakeConn(_retry_once)))
+    pol = pgdm.LockPolicy(lock_timeout="50ms", lock_retries=2, lock_retry_delay=0.0)
+    await pgdm.apply_ddl(pool_retry, conc_ix, schema="core", online=True, lock_policy=pol)
+    assert attempts == 2
+
+    def _always_55p03(_stmts: list[object]) -> list[object]:
+        raise wire_err("55P03", "canceling statement due to lock timeout")
+
+    pool_fail = _make_pool(FakeEngine(lambda: FakeConn(_always_55p03)))
+    with pytest.raises(pgdm.MigrationLockError, match="Lock timeout on"):
+        await pgdm.apply_ddl(pool_fail, conc_ix, schema="core", online=True, lock_policy=pol)
+
+    # 3. Caller transaction lock timeout converts 55P03 -> MigrationLockError
+    def _tx_lock_timeout(stmts: list[object]) -> list[object]:
+        out: list[object] = []
+        for s in stmts:
+            sql = str(getattr(s, "sql", ""))
+            if "current_setting" in sql:
+                out.append(SimpleNamespace(rows=[("0", "0", "50ms", "5s")], columns=()))
+            elif sql in ("BEGIN", "ROLLBACK"):
+                out.append(empty_res())
+            else:
+                raise wire_err("55P03", "canceling statement due to lock timeout")
+        return out
+
+    pool_tx = _make_pool(FakeEngine(lambda: FakeConn(_tx_lock_timeout, tx_status=b"E")))
+    with pytest.raises(pgdm.MigrationLockError, match="Lock timeout on"):
+        async with pool_tx.transaction() as tx:
+            await pgdm.apply_ddl(
+                tx, pgdm.CreateSchema(schema="analytics"), schema="analytics", lock_policy=pol
+            )
+
+    # 4. _tx_batch maps SQLSTATE 55006 (object_in_use) -> MigrationError
+    txb = importlib.import_module("pgdorm.migrate._exec._tx_batch")
+    err_mod = importlib.import_module("pgdorm.runtime._primitives._errors")
+    step = pgdm.compile_plan((pgdm.CreateSchema(schema="analytics"),), schema="analytics").steps[0]
+    exc_55006 = pgd.errors.PostgresError(
+        "cannot ALTER TABLE because it is being used",
+        fields=err_mod.PgErrorFields(
+            sqlstate="55006", message="cannot ALTER TABLE because it is being used"
+        ),
+    )
+
+    async def _noop_rec(*_a: object, **_kw: object) -> None:
+        return None
+
+    orig_rec = txb.record_step_event
+    txb.record_step_event = _noop_rec
+    try:
+        with pytest.raises(pgdm.MigrationError, match="pending trigger events"):
+            await txb._record_and_raise_failure(
+                pool_unused, 1, (0, step), exc_55006, is_lock_timeout=False
+            )
+    finally:
+        txb.record_step_event = orig_rec

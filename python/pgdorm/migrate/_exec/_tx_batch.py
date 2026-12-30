@@ -117,9 +117,7 @@ def _build_prelude_stmt(
     ]
     for sch in sorted(dict.fromkeys(managed_schemas)):
         exprs.append(func("pg_advisory_xact_lock", func("hashtext", f"pgdorm:ddl:{sch}")))
-    return select_expr(*exprs).allow_unprobeable(
-        reason="migration lock/statement timeouts, application_name, and advisory locks"
-    )
+    return select_expr(*exprs)
 
 
 def _make_step_record(

@@ -91,6 +91,7 @@ async def _run_single_probed_op(
                 on_flush=flushes.append,
                 stmt_offset=-(stmt_offset + idx),
                 report_stmt_index=True,
+                per_statement_timing=engine.wants_per_stmt_timing(),
             )
         )[0]
     safe_fns = await lookup_safe_functions(conn, engine, compiled, in_tx=True)
@@ -110,6 +111,7 @@ async def _run_single_probed_op(
                 on_flush=flushes.append,
                 stmt_offset=-(stmt_offset + idx),
                 report_stmt_index=True,
+                per_statement_timing=engine.wants_per_stmt_timing(),
             )
         )[main_idx]
     except BaseException as exc:

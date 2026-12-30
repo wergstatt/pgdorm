@@ -22,7 +22,7 @@ def _build_timeout_prelude(lock_policy: LockPolicy) -> Select[tuple[object, ...]
     return select_expr(
         func("set_config", "lock_timeout", lock_policy.lock_timeout, True),
         func("set_config", "statement_timeout", lock_policy.statement_timeout, True),
-    ).allow_unprobeable(reason="DDL lock and statement timeout prelude")
+    )
 
 
 def _build_save_and_set_prelude(lock_policy: LockPolicy) -> Select[tuple[object, ...]]:
@@ -31,14 +31,14 @@ def _build_save_and_set_prelude(lock_policy: LockPolicy) -> Select[tuple[object,
         func("current_setting", "statement_timeout"),
         func("set_config", "lock_timeout", lock_policy.lock_timeout, True),
         func("set_config", "statement_timeout", lock_policy.statement_timeout, True),
-    ).allow_unprobeable(reason="save and set transaction-local DDL timeouts")
+    )
 
 
 def _build_restore_timeouts(prev_lock: str, prev_stmt: str) -> Select[tuple[object, ...]]:
     return select_expr(
         func("set_config", "lock_timeout", prev_lock, True),
         func("set_config", "statement_timeout", prev_stmt, True),
-    ).allow_unprobeable(reason="restore transaction-local DDL timeouts")
+    )
 
 
 def _can_pipeline_group(group_steps: Sequence[tuple[int, MigrationStep]]) -> bool:
@@ -59,19 +59,10 @@ async def _exec_pool_tx_group_once(
             for _, step in group_steps:
                 enqueue_step_on_pipeline(pipe, step)
         return
-    blamed = group_steps[0]
     async with pool.transaction() as tx:
         await tx.one(prelude)
-        for idx, step in group_steps:
-            blamed = (idx, step)
-            try:
-                await execute_step(tx, step)
-            except PostgresError as exc:
-                if _is_lock_timeout_error(exc):
-                    raise MigrationLockError(
-                        f"Lock timeout on {blamed[1].description}: {exc}"
-                    ) from exc
-                raise
+        for _, step in group_steps:
+            await execute_step(tx, step)
 
 
 async def _run_pool_tx_group(
@@ -84,12 +75,6 @@ async def _run_pool_tx_group(
     while True:
         try:
             await _exec_pool_tx_group_once(pool, group_steps, lock_policy)
-        except MigrationLockError:
-            if attempt + 1 < max_attempts:
-                attempt += 1
-                await asyncio.sleep(lock_policy.lock_retry_delay)
-                continue
-            raise
         except PostgresError as exc:
             cause, (_, step) = _unwrap_tx_failure(exc, group_steps)
             if not _is_lock_timeout_error(cause):
@@ -126,8 +111,6 @@ async def _run_in_caller_tx(
     steps: Sequence[MigrationStep],
     lock_policy: LockPolicy,
 ) -> None:
-    if not steps:
-        return
     saved = await tx.one(_build_save_and_set_prelude(lock_policy))
     prev_lock = str(saved[0])
     prev_stmt = str(saved[1])

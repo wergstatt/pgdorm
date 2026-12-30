@@ -43,6 +43,7 @@ from pgdorm.runtime._sql_cov._sql_cov import (
     _resolve_source_roots,
     _rollup_table_from_key,
     _validate_str_seq,
+    clear_safe_functions_cache,
 )
 from pgdorm.runtime._sql_cov._sql_cov_report import SqlCoverageReport
 
@@ -416,6 +417,7 @@ class SqlCoverageRecorder:
             _PAUSED.reset(token)
 
     def __enter__(self) -> Self:
+        clear_safe_functions_cache()
         current = _SCOPED_RECORDERS.get()
         token = _SCOPED_RECORDERS.set((*current, self))
         self._tokens.append(token)

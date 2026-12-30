@@ -34,18 +34,6 @@ def _normalize_schema_targets(tables: _SchemaInput) -> _SchemaTargets:
     return tuple(tables)
 
 
-def _normalize_schema_tables(tables: _SchemaInput) -> tuple[_TableOrType, ...]:
-    if isinstance(tables, (Registry, FrozenRegistry)):
-        return tuple(t for t in tables.tables if issubclass(t, (Table, pgd.TypeTable)))
-    out: list[_TableOrType] = []
-    for item in tables:
-        if isinstance(item, (Registry, FrozenRegistry)):
-            out.extend(t for t in item.tables if issubclass(t, (Table, pgd.TypeTable)))
-        else:
-            out.append(item)
-    return tuple(out)
-
-
 def _check_pool_leaks(pool: Pool, *, check_leaks: bool, strict_leaks: bool, label: str) -> None:
     if not check_leaks or (in_use := pool.stats().connections_in_use) <= 0:
         return
