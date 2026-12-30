@@ -351,7 +351,6 @@ def _reject_str_annotation(val: object) -> None:
         )
 
 
-
 def _pick_scalar_pg_type(
     base: object, ann: object, enum_cls: type[Enum] | None, knobs: _MetaKnobs
 ) -> str:

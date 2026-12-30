@@ -718,6 +718,16 @@ def _applied_versioned_cutoff(
     return applied_vers, cutoff_ver, baseline_ver
 
 
+def _build_planned_upgrade(mig: Migration, *, prim: str, online: bool) -> PlannedMigrationUpgrade:
+    plan = compile_migration(mig, schema=prim, online=online)
+    exec_steps = list(plan.steps) if plan.atomic else _hoist_transactional_before_cic(plan.steps)
+    groups = tuple(
+        UpgradeStepGroup(steps=tuple(s for _, s in grp), transactional=is_tx)
+        for is_tx, grp in _group_steps(exec_steps, atomic=plan.atomic)
+    )
+    return PlannedMigrationUpgrade(migration=mig, plan=plan, groups=groups)
+
+
 async def plan_upgrade(
     pool: ReadPool,
     migrations: Sequence[Migration],
@@ -746,13 +756,5 @@ async def plan_upgrade(
             continue
         if mig.version in applied_vers or (cutoff_ver and mig.version <= cutoff_ver):
             continue
-        plan = compile_migration(mig, schema=prim, online=pol.online)
-        exec_steps = (
-            list(plan.steps) if plan.atomic else _hoist_transactional_before_cic(plan.steps)
-        )
-        groups = tuple(
-            UpgradeStepGroup(steps=tuple(s for _, s in grp), transactional=is_tx)
-            for is_tx, grp in _group_steps(exec_steps, atomic=plan.atomic)
-        )
-        pending.append(PlannedMigrationUpgrade(migration=mig, plan=plan, groups=groups))
+        pending.append(_build_planned_upgrade(mig, prim=prim, online=pol.online))
     return UpgradeDryRunPlan(schema=prim, migrations=tuple(pending))

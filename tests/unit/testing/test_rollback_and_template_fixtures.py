@@ -141,9 +141,33 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
             yield
             events.append("sp:exit")
 
-        def pipeline(self, *, commit: bool = False) -> str:
+        class _FakePipe:
+            async def __aenter__(self) -> object:
+                return self
+
+            async def __aexit__(self, *_exc: object) -> None:
+                return None
+
+            def add(self, _stmt: object) -> object:
+                events.append("pipe:add")
+                return None
+
+            def execute_ddl(self, _ddl: object) -> object:
+                events.append("pipe:ddl")
+                return None
+
+            def _enqueue(self, *_args: object, **_kwargs: object) -> None:
+                events.append("pipe:enqueue")
+
+            def __eq__(self, other: object) -> bool:
+                return other == "pipe-obj"
+
+            def __hash__(self) -> int:
+                return hash("pipe-obj")
+
+        def pipeline(self, *, commit: bool = False) -> _FakePipe:
             events.append(f"pipe:{commit}")
-            return "pipe-obj"
+            return self._FakePipe()
 
         async def all(self, _s: object) -> list[object]:
             return ["all"]
@@ -404,7 +428,7 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
     assert any(e.startswith("tx:attach_partition:p3:") for e in events)
     assert "sp:enter" in events
     assert "sp:exit" in events
-    assert events.count("pipe:False") == 3
+    assert events.count("pipe:False") == 4
     assert "pipe:True" not in events
 
 

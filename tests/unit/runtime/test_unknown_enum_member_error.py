@@ -99,10 +99,10 @@ def test_unknown_type_table_member_whole_row_scalar_dto_and_include() -> None:
 
 
 def test_unknown_pg_enum_member_raises_unknown_enum_member_error() -> None:
-    rp = importlib.import_module("pgdorm.runtime._primitives._row_program")
+    tp = importlib.import_module("pgdorm.runtime._primitives._pg_text_parse")
 
     with pytest.raises(pgd.errors.UnknownEnumMemberError) as exc_info:
-        rp._coerce_enum_post("chartreuse", _CustomColor, "widget.color")
+        tp.coerce_enum_post("chartreuse", _CustomColor, "widget.color")
     assert exc_info.value.enum_type is _CustomColor
     assert exc_info.value.value == "chartreuse"
     assert exc_info.value.table == "widget"

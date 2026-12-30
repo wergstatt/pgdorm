@@ -11,43 +11,10 @@ from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pgd
 import pgdorm.types as pgt
+from tests.test_support.codecs_ddl_fixtures import RichJsonRow
 from tests.test_support.dorm import Dormitory, GuestReview, Region
 
 pytestmark = pytest.mark.unit
-
-
-def _make_rich_table() -> type[pgd.Table]:
-    return type(
-        "RichJsonRow",
-        (pgd.Table,),
-        {
-            "__annotations__": {
-                "rich_json_row_id": pgd.Col[int],
-                "label": pgd.Col[str],
-                "amount": pgd.Col[Decimal],
-                "amounts": pgd.Col[list[Decimal]],
-                "ts": pgd.Col[datetime],
-                "dur": pgd.Col[timedelta],
-                "span": pgd.Col[pgt.Range[datetime]],
-                "num_span": pgd.Col[pgt.Range[Decimal]],
-                "int_span": pgd.Col[pgt.Range[int]],
-                "day": pgd.Col[date],
-                "at_time": pgd.Col[time],
-            },
-            "rich_json_row_id": pgd.pk(),
-            "label": pgd.col(),
-            "amount": pgd.col(),
-            "amounts": pgd.col(),
-            "ts": pgd.col(),
-            "dur": pgd.col(),
-            "span": pgd.col(),
-            "num_span": pgd.col(),
-            "int_span": pgd.col(),
-            "day": pgd.col(),
-            "at_time": pgd.col(),
-        },
-        schema="demo",
-    )
 
 
 class _RichPydDto(BaseModel):
@@ -82,8 +49,7 @@ def test_fast_path_preserved_for_simple_tables_and_transforms_applied_for_rich_t
     assert "AT TIME ZONE 'UTC'" in rev_sql
 
     # Rich table emits exact SERVER JSON transforms for Decimal, timestamptz, interval, and Range
-    rich = _make_rich_table()
-    rich_sql = pgd.compile(pgd.select(rich)).wrap_server_json(single=True).sql
+    rich_sql = pgd.compile(pgd.select(RichJsonRow)).wrap_server_json(single=True).sql
     assert "(_pgdorm_j.amount)::text" in rich_sql
     assert "(_pgdorm_j.amounts)::text[]" in rich_sql
     assert "AT TIME ZONE 'UTC'" in rich_sql
@@ -99,11 +65,10 @@ def test_fast_path_preserved_for_simple_tables_and_transforms_applied_for_rich_t
 
 def test_client_json_matches_pydantic_dump_json_and_roundtrips_via_validate_json() -> None:
     hydrate = importlib.import_module("pgdorm.runtime._primitives._hydrate")
-    rich = _make_rich_table()
     sydney_tz = timezone(timedelta(hours=11))
     amount_val = Decimal("12345678901234567.89")
     dur_val = timedelta(days=1, minutes=1, seconds=30)
-    row = rich(
+    row = RichJsonRow(
         rich_json_row_id=1,
         label="alpha",
         amount=amount_val,
@@ -120,7 +85,7 @@ def test_client_json_matches_pydantic_dump_json_and_roundtrips_via_validate_json
         at_time=time(12, 30, 0),
     )
 
-    client_bytes = hydrate.rows_to_json_bytes([row], (), target=rich, single=True)
+    client_bytes = hydrate.rows_to_json_bytes([row], (), target=RichJsonRow, single=True)
     client_doc = json.loads(client_bytes)
     assert client_doc["amount"] == "12345678901234567.89"
     assert client_doc["amounts"] == ["1.25", "2.50"]
@@ -142,7 +107,7 @@ def test_client_json_matches_pydantic_dump_json_and_roundtrips_via_validate_json
     }
 
     # TypeAdapter(Table).validate_json accepts CLIENT output and matches dump_json
-    ta_tbl = TypeAdapter(rich)
+    ta_tbl = TypeAdapter(RichJsonRow)
     validated = ta_tbl.validate_json(client_bytes)
     assert validated == row
     assert json.loads(ta_tbl.dump_json(validated)) == client_doc

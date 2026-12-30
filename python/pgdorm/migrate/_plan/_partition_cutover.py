@@ -2,6 +2,9 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
@@ -263,13 +266,16 @@ def _build_cutover_ops(
     return tuple(ops)
 
 
+type _CutoverBound = int | str | date | datetime | Decimal | UUID
+
+
 def plan_range_partition_cutover(
     current: SchemaSnapshot,
     target: SchemaSnapshot,
     *,
     table: TableRef,
-    cut_bound: object,
-    lower_bound: object = None,
+    cut_bound: _CutoverBound,
+    lower_bound: _CutoverBound | None = None,
     archive_partition: str | None = None,
     default_partition: str | None = None,
     version_prefix: str | None = None,

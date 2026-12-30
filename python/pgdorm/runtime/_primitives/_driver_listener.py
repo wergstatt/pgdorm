@@ -105,7 +105,7 @@ class RawListener:
         self._pending_gap: ListenGap | None = None
 
     async def subscribe_initial(self) -> None:
-        if self._conn is None:
+        if self._conn is None or not self._channels:
             return
         try:
             await _subscribe_and_verify_direct(self._conn, self._channels)

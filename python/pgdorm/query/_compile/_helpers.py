@@ -49,10 +49,10 @@ from pgdorm.query._compile._sql_fmt import (
     Ident,
     QualIdent,
     Sql,
-    SqlJoin,
     SqlLit,
     render_sql_template,
 )
+from pgdorm.query._compile._writer import SqlWriter
 
 
 def resolve_partition_target(
@@ -588,13 +588,15 @@ def _fk_precheck_sql(
 ) -> str:
     if not ref_table or not columns or len(columns) != len(ref_columns):
         raise QueryBuildError("foreign_key precheck requires matching columns and ref_table")
-    non_null = SqlJoin(tuple(f"_s.{quote_ident(c)} IS NOT NULL" for c in columns), " AND ")
-    eq = SqlJoin(
-        tuple(
-            f"_r.{quote_ident(rc)} = _s.{quote_ident(c)}"
-            for c, rc in zip(columns, ref_columns, strict=True)
-        ),
-        " AND ",
+    writer = SqlWriter()
+    non_null = Sql(writer.render_conjunction([f"_s.{quote_ident(c)} IS NOT NULL" for c in columns]))
+    eq = Sql(
+        writer.render_conjunction(
+            [
+                f"_r.{quote_ident(rc)} = _s.{quote_ident(c)}"
+                for c, rc in zip(columns, ref_columns, strict=True)
+            ]
+        )
     )
     ref_target = QualIdent(ref_schema, ref_table)
     return render_sql_template(

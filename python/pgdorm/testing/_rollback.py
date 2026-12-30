@@ -248,12 +248,14 @@ class RollbackTestDB(TestDB):
         del name, if_exists, force
         raise RuntimeError(_DB_DDL_MSG)
 
-    async def create_all(self, *targets: object) -> Never:
-        del targets
+    async def create_all(self, *targets: object, lock_timeout: str | None = "2s") -> Never:
+        del targets, lock_timeout
         raise RuntimeError(_SEPARATE_CONN_MSG)
 
-    async def drop_all(self, *targets: object, cascade: bool = False) -> Never:
-        del targets, cascade
+    async def drop_all(
+        self, *targets: object, cascade: bool = False, lock_timeout: str | None = "2s"
+    ) -> Never:
+        del targets, cascade, lock_timeout
         raise RuntimeError(_SEPARATE_CONN_MSG)
 
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> Never:
@@ -298,7 +300,9 @@ class RollbackTestDB(TestDB):
         partition: type[Table] | str,
         *,
         bounds: _PartitionBounds,
+        lock_timeout: str | None = "2s",
     ) -> str:
+        del lock_timeout
         return await self._outer_tx.attach_partition(parent, partition, bounds=bounds)
 
     async def detach_partition(
@@ -308,8 +312,9 @@ class RollbackTestDB(TestDB):
         *,
         concurrently: bool = False,
         finalize: bool = False,
+        lock_timeout: str | None = "2s",
     ) -> Never:
-        del parent, name, finalize
+        del parent, name, finalize, lock_timeout
         if concurrently:
             raise RuntimeError(_CONCURRENTLY_MSG)
         raise RuntimeError(_SEPARATE_CONN_MSG)
@@ -321,8 +326,9 @@ class RollbackTestDB(TestDB):
         *,
         concurrently: bool = True,
         if_exists: bool = False,
+        lock_timeout: str | None = "2s",
     ) -> Never:
-        del parent, name, if_exists
+        del parent, name, if_exists, lock_timeout
         if concurrently:
             raise RuntimeError(_CONCURRENTLY_MSG)
         raise RuntimeError(_SEPARATE_CONN_MSG)

@@ -85,6 +85,13 @@ Return `_pgdm.migration_step_record` rows as hydrated `MigrationStepRecord`s.
 
 Dry-run diff of `tables` against live `pg_catalog` and compile online steps.
 
+### `plan_range_partition_cutover` {#plan_range_partition_cutover}
+
+<!-- dorm:sig pgdorm.migrate:plan_range_partition_cutover -->
+<!-- /dorm:sig -->
+
+Plan a zero-copy `RANGE` partitioning cutover for an existing unpartitioned table as a pair of `(prep_migration, swap_migration)`: online unique index + `CHECK` validation first, then an `atomic=True` swap that renames the legacy table, attaches it as the first partition without copying rows, syncs the identity sequence, and creates a default partition.
+
 ### `new_migration_version` {#new_migration_version}
 
 <!-- dorm:sig pgdorm.migrate:new_migration_version -->

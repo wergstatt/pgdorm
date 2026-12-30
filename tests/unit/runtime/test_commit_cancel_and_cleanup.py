@@ -119,8 +119,10 @@ class _ScriptedConn(_dc.PgConnection):
         *,
         on_flush: object = None,
         stmt_offset: int = 0,
+        report_stmt_index: bool = False,
+        per_statement_timing: bool = False,
     ) -> list[Any]:
-        _ = (on_flush, stmt_offset)
+        _ = (on_flush, stmt_offset, report_stmt_index, per_statement_timing)
         self.recorded_batches.append([s.sql for s in stmts])
         return self._handler(stmts)
 

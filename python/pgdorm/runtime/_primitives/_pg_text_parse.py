@@ -6,10 +6,12 @@ import re
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from enum import Enum
+from typing import Never
 from uuid import UUID
 
 from pgdorm.enums import PgInfinity
-from pgdorm.model import Box, Interval, Point, Range
+from pgdorm.model import Box, Interval, Point, Range, UnknownEnumMemberError
 from pgdorm.runtime._primitives import _codecs_oids as oids
 
 _TRUE_BOOL_TEXTS = frozenset({"t", "true", "1", "y", "yes", "on"})
@@ -272,6 +274,35 @@ def make_interval_text_coercer(
         return coerce_pg_interval_kind(out, iv_kind, label) if iv_kind is not None else out
 
     return _coerce
+
+
+def _raise_unknown_enum(enum_cls: type[Enum], val: object, label: str, exc: BaseException) -> Never:
+    if "." in label:
+        table, column = label.split(".", 1)
+    else:
+        table, column = None, (label or None)
+    raw: int | str | bytes | float | Decimal | bool | None = (
+        val
+        if isinstance(val, (int, str, bytes, float, Decimal, bool)) or val is None
+        else repr(val)
+    )
+    raise UnknownEnumMemberError(enum_cls, raw, table=table, column=column) from exc
+
+
+def coerce_enum_post(val: object, enum_cls: type[object], label: str = "") -> object:
+    """Coerce a wire value (or list) to `enum_cls`, raising `UnknownEnumMemberError` on miss."""
+    if isinstance(val, list):
+        return [None if item is None else coerce_enum_post(item, enum_cls, label) for item in val]
+    if isinstance(val, enum_cls):
+        return val
+    try:
+        if isinstance(val, str) and issubclass(enum_cls, int):
+            return enum_cls(int(val))
+        return enum_cls(val)
+    except ValueError as exc:
+        if issubclass(enum_cls, Enum):
+            _raise_unknown_enum(enum_cls, val, label, exc)
+        raise
 
 
 def make_range_text_coercer(sub_coercer: Callable[[str], object]) -> Callable[[object], object]:

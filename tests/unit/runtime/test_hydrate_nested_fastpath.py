@@ -587,6 +587,9 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
         pool_mode = PoolMode.DIRECT
         search_path_sql = None
 
+        def wants_per_stmt_timing(self) -> bool:
+            return False
+
         async def acquire(self) -> _EmptyConn:
             return _EmptyConn()
 

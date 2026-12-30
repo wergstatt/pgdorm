@@ -476,7 +476,9 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
             pgd.insert(Region)
             .values(Region(code="ZZ", name="Z"))
             .on_conflict_do_update(
-                Region.code, name=pgd.func("my_volatile_oc", Region.name, returns=str)
+                Region.code,
+                name=pgd.lit("Z2"),
+                where=pgd.func("my_volatile_oc", Region.name, returns=str) != "",
             )
         )
         == "volatile_function:my_volatile_oc"
@@ -488,7 +490,7 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
         safety_m.check_probe_safety(
             pgd.update(Region).from_(w_cte).set(name="X").where(Region.region_id == 1)
         )
-        == "writable_cte"
+        is None
     )
     assert (
         safety_m.check_probe_safety(

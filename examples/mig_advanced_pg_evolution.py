@@ -204,10 +204,18 @@ def verify_not_enforced_constraint_plan() -> None:
         (
             pgdm.AlterConstraintEnforced(table=Room, name=dorm_fk, enforced=False),
             pgdm.AlterConstraintEnforced(table=Room, name=dorm_fk, enforced=True),
+            pgdm.AlterConstraintDeferrable(
+                table=Room,
+                name=dorm_fk,
+                deferrable=True,
+                initially_deferred=True,
+            ),
             pgdm.ForceRls(table=FrontDeskNote),
             pgdm.DropPolicy(table=FrontDeskNote, name="front_desk_note_dorm_iso"),
             pgdm.DisableRls(table=FrontDeskNote),
             pgdm.CreateTable(table=audit_table),
+            pgdm.DropIdentity(table=audit_table.name, column="audit_log_id"),
+            pgdm.SyncIdentitySequence(table=audit_table.name, column="audit_log_id"),
             pgdm.DropNotNull(table=Room, column=Room.floor),
             pgdm.DropConstraint(
                 table=Room, name=dorm_fk, constraint_kind=pgdm.enums.ConstraintKind.FK
@@ -225,6 +233,14 @@ def verify_not_enforced_constraint_plan() -> None:
                     pgdm.PartitionSpec(name="door_event_default", is_default=True),
                 ),
             ),
+            pgdm.AttachPartition(
+                table=DoorEvent,
+                partition="door_event_legacy",
+                bounds=pgd.PartitionBounds.range(
+                    pgd.PartitionBounds.MINVALUE,
+                    datetime(2026, 5, 1, tzinfo=UTC),
+                ),
+            ),
             pgdm.SetAppendOnly(table=DoorEvent, enabled=True),
             pgdm.SetAppendOnly(table=DoorEvent, enabled=False),
         ),
@@ -232,22 +248,73 @@ def verify_not_enforced_constraint_plan() -> None:
     )
     assert plan.steps[0].sql == f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} NOT ENFORCED"
     assert plan.steps[1].sql == f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} ENFORCED"
-    assert [s.op_kind for s in plan.steps[2:]] == [
+    assert plan.steps[2].op_kind == "alter_constraint_deferrable"
+    assert [s.op_kind for s in plan.steps[3:]] == [
         "force_rls",
         "drop_policy",
         "disable_rls",
         "disable_rls",
         "create_table",
+        "drop_identity",
+        "sync_identity_sequence",
         "drop_not_null",
         "drop_constraint",
         "create_partitions",
         "create_partitions",
+        "attach_partition",
         "set_append_only",
         "set_append_only",
         "set_append_only",
         "set_append_only",
         "set_append_only",
     ]
+    # Zero-copy RANGE partitioning cutover helper plans online prep + atomic swap migrations.
+    cur_snap = pgdm.SchemaSnapshot(
+        schema="ops",
+        tables={
+            "audit_log": pgdm.TableSnapshot(
+                name="audit_log",
+                schema="ops",
+                columns=(
+                    pgdm.ColumnSnapshot(
+                        name="audit_log_id",
+                        pg_type="bigint",
+                        nullable=False,
+                        primary_key=True,
+                        identity=True,
+                    ),
+                    pgdm.ColumnSnapshot(
+                        name="recorded_at",
+                        pg_type="timestamp with time zone",
+                        nullable=False,
+                    ),
+                ),
+                primary_key_columns=("audit_log_id",),
+            )
+        },
+    )
+    tgt_snap = pgdm.SchemaSnapshot(
+        schema="ops",
+        tables={
+            "audit_log": pgdm.TableSnapshot(
+                name="audit_log",
+                schema="ops",
+                columns=cur_snap.tables["audit_log"].columns,
+                primary_key_columns=("audit_log_id", "recorded_at"),
+                partition_by=pgdm.PartitionSnapshot(
+                    strategy=pgd.enums.PartitionStrategy.RANGE,
+                    columns=("recorded_at",),
+                ),
+            )
+        },
+    )
+    prep_mig, swap_mig = pgdm.plan_range_partition_cutover(
+        cur_snap,
+        tgt_snap,
+        table="audit_log",
+        cut_bound=datetime(2026, 5, 1, tzinfo=UTC),
+    )
+    assert not prep_mig.atomic and swap_mig.atomic
 
 
 async def collations_covering_and_opclasses(pool: pgd.Pool) -> None:

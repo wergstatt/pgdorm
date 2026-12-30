@@ -177,6 +177,7 @@ Apply code-defined `pgdm.Migration` values registered on the `MigrationApp` (or 
 - `--allow-destructive`: Permit destructive operations in pending migrations.
 - `--allow-breaking`: Permit breaking operations in pending migrations.
 - `--allow-newer-migrations`: Tolerate strictly newer applied ledger entries during blue/green rolling deploys.
+- `--accept-schema`: Recover after an unverified multi-commit upgrade or hash mismatch by printing the current drift report and recording the specified schema hash as accepted.
 - `--dry-run`: Preview pending migrations, transaction batches, lock modes, hazards, and SQL without executing DDL or mutating `_pgdm`.
 - `--sql`: Emit pure reviewable SQL statements for all pending migrations (requires `--dry-run`).
 

@@ -1,7 +1,7 @@
 """Unit-tested Python snippets embedded in guide and story docs."""
 
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated
@@ -480,3 +480,40 @@ def test_default_filter_soft_delete_guide_semantics() -> None:
     assert "deleted_at IS NULL" not in unfiltered_select
     assert "deleted_at IS NULL" in scoped_update
     assert "deleted_at IS NULL" in scoped_delete
+
+
+# --- doc:retry_connection_lost ---
+async def run_with_reconnect_retry[T](op: Callable[[], Awaitable[T]]) -> T:
+    for attempt in range(3):
+        try:
+            return await op()
+        except pgd.errors.OutcomeUnknownError:
+            # COMMIT was already on the wire; inspect database state before deciding to retry.
+            raise
+        except pgd.errors.ConnectionLostError, pgd.errors.PoolTimeoutError:
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")
+
+
+# --- /doc:retry_connection_lost ---
+
+
+async def test_retry_connection_lost_snippet() -> None:
+    calls = 0
+
+    async def _flaky_read() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise pgd.errors.WireTransportError("connection reset")
+        return "ok"
+
+    assert await run_with_reconnect_retry(_flaky_read) == "ok"
+    assert calls == 2
+
+    async def _ambiguous_commit() -> str:
+        raise pgd.errors.OutcomeUnknownError("dropped after COMMIT")
+
+    with pytest.raises(pgd.errors.OutcomeUnknownError):
+        await run_with_reconnect_retry(_ambiguous_commit)

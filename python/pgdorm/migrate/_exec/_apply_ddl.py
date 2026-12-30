@@ -156,7 +156,7 @@ async def apply_ddl(
     )
     if not plan.steps:
         return plan
-    if isinstance(pool, Transaction):
+    if not isinstance(pool, Pool):
         await _run_in_caller_tx(pool, plan.steps, eff_lock)
         return plan
     for is_tx, group_steps in _group_steps(plan.steps):

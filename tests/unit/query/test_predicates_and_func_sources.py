@@ -235,10 +235,11 @@ def test_order_by_accepts_bare_expr_and_rejects_invalid_items() -> None:
     )
     assert "ORDER BY peanut_points + $1 ASC, first_name ASC, lower(last_name) ASC" in c_sel.sql
 
-    q1 = pgd.select(Guest).columns(Guest.first_name)
+    lbl = pgd.func("lower", Guest.first_name).alias("lbl")
+    q1 = pgd.select(Guest).columns(lbl)
     q2 = pgd.select(Guest).columns(Guest.last_name)
-    c_set = pgd.compile(pgd.union(q1, q2).order_by(pgd.func("lower", Guest.first_name)))
-    assert "ORDER BY lower(first_name) ASC" in c_set.sql
+    c_set = pgd.compile(pgd.union(q1, q2).order_by(lbl))
+    assert "ORDER BY lbl ASC" in c_set.sql
 
     bad_item: Any = "first_name"
     with pytest.raises(pgd.errors.QueryBuildError, match=r"order_by\(\.\.\.\) expects OrderSpec"):

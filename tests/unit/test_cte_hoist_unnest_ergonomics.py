@@ -358,9 +358,9 @@ def test_cte_precheck_covers_all_positions() -> None:
         pgd.select(c).columns(c[Room.room_id]).union_all(pgd.select(Room).columns(Room.room_id)),
         pgd.select(Room).columns(Room.room_id).union_all(pgd.select(c).columns(c[Room.room_id])),
         pgd.select(Room)
-        .columns(Room.room_id)
+        .columns(sub_scalar.alias("ord_id"))
         .union_all(pgd.select(Room).columns(Room.room_id))
-        .order_by(sub_scalar.asc()),
+        .order_by(sub_scalar.alias("ord_id").asc()),
         # DML: Update, Delete, Insert, InsertFromSelect, Merge, Returning
         pgd.update(Room).from_(c).set(max_weight_kg=1).where(Room.room_id == c[Room.room_id]),
         pgd.update(Room).set(max_weight_kg=sub_scalar).where(Room.room_id == 1),

@@ -319,6 +319,8 @@ async def test_raw_listener_reconnect_closes_failed_conn_and_handles_silent_eof(
 
     initial = _ListenerConn(closed_after_wait=True)
     raw_listener = _dl.RawListener(initial, ["ev"], connect_fn=_connect, auto_reconnect=True)
+    got_gap = await raw_listener.recv()
+    assert isinstance(got_gap, pgd.ListenGap)
     got = await raw_listener.recv()
     assert got is not None
     assert got.payload == "hi"

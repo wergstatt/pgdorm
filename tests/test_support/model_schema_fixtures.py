@@ -1,5 +1,6 @@
 """Positive model-schema fixtures for underscore columns, aliases, defaults, and DTOs."""
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Protocol
 
@@ -227,3 +228,21 @@ class StiFiveV4(StiRootFive, variant=StiKindType.K4):
 
 class StiFiveV5(StiRootFive, variant=StiKindType.K5):
     pass
+
+
+class PartDefLog(pgd.Table, schema="ops"):
+    part_def_log_id: pgd.Col[int] = pgd.pk()
+    at: pgd.Col[datetime] = pgd.partition_key(
+        pgd.enums.PartitionStrategy.RANGE, default=pgd.fn.now()
+    )
+    msg: pgd.Col[str] = pgd.col()
+
+
+class PartCaLog(pgd.Table, schema="ops"):
+    part_ca_log_id: pgd.Col[int] = pgd.pk()
+    created_at: pgd.Col[datetime] = pgd.created_at()
+    msg: pgd.Col[str] = pgd.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.range(cls.created_at),)

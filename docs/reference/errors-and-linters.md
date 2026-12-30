@@ -296,19 +296,59 @@ Inherits from `WireTransportError` (`ConnectionLostError`, `RuntimeError`). Rais
 
 Inherits from `PgdormError` and `ExceptionGroup[Exception]`. Raised when PostgreSQL has already committed the transaction and one or more registered `tx.on_commit(...)` hooks raised; all remaining hooks still execute and every failure is collected in `.exceptions`.
 
+### `UnknownEnumMemberError` {#UnknownEnumMemberError}
+
+<!-- dorm:sig pgdorm.errors:UnknownEnumMemberError -->
+<!-- /dorm:sig -->
+
+Inherits from `PgdormError` and `ValueError`. Raised during hydration when PostgreSQL returns a `TypeTable` or `Enum` member value that the running application version does not declare, naming the table, column, and unknown member value.
+
+### `DeadlockDetectedError` {#DeadlockDetectedError}
+
+<!-- dorm:sig pgdorm.errors:DeadlockDetectedError -->
+<!-- /dorm:sig -->
+
+PostgreSQL SQLSTATE `40P01` (`deadlock_detected`). Subclasses `RetryablePgError` and is automatically retried by `Pool.retry_transaction(...)`.
+
+### `SerializationFailureError` {#SerializationFailureError}
+
+<!-- dorm:sig pgdorm.errors:SerializationFailureError -->
+<!-- /dorm:sig -->
+
+PostgreSQL SQLSTATE `40001` (`serialization_failure`). Subclasses `RetryablePgError` and is automatically retried by `Pool.retry_transaction(...)`.
+
+### `UndefinedColumnError` {#UndefinedColumnError}
+
+<!-- dorm:sig pgdorm.errors:UndefinedColumnError -->
+<!-- /dorm:sig -->
+
+PostgreSQL SQLSTATE `42703` (`undefined_column`). Raised when a statement references a column that does not exist on the target relation.
+
+### `UndefinedTableError` {#UndefinedTableError}
+
+<!-- dorm:sig pgdorm.errors:UndefinedTableError -->
+<!-- /dorm:sig -->
+
+PostgreSQL SQLSTATE `42P01` (`undefined_table`). Raised when a statement references a table or relation that does not exist in the active `search_path`.
+
 ## Retrying After a Lost Connection
 
 When building a request-level retry loop around PostgreSQL failovers or pool saturation, catch `OutcomeUnknownError` **first** so non-idempotent writes are reconciled instead of blindly replayed:
 
-```python
-try:
-    return await run_idempotent_read_or_upsert(pool)
-except pgd.errors.OutcomeUnknownError:
-    # COMMIT was already on the wire; inspect database state before deciding whether to retry.
-    raise
-except (pgd.errors.ConnectionLostError, pgd.errors.PoolTimeoutError):
-    # Safe to retry read-only queries and idempotent writes (e.g. ON CONFLICT / idempotency key).
-    ...
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#retry_connection_lost -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · retry_connection_lost"
+async def run_with_reconnect_retry[T](op: Callable[[], Awaitable[T]]) -> T:
+    for attempt in range(3):
+        try:
+            return await op()
+        except pgd.errors.OutcomeUnknownError:
+            # COMMIT was already on the wire; inspect database state before deciding to retry.
+            raise
+        except (pgd.errors.ConnectionLostError, pgd.errors.PoolTimeoutError):
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")
 ```
+<!-- /dorm:test-code -->
 
 For serialization failures (`40001`) and deadlocks (`40P01`), prefer `pool.retry_transaction(...)`, which retries `pgd.errors.RetryablePgError` with bounded jittered backoff.

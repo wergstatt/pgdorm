@@ -1,6 +1,10 @@
 """Core exception hierarchy for schema linting, query building, and result cardinality."""
 
+from decimal import Decimal
+from enum import Enum
 from typing import Self
+
+type EnumMemberValue = int | str | bytes | float | Decimal | bool | None
 
 
 class PgdormError(Exception):
@@ -74,15 +78,15 @@ class OptimisticLockError(PgdormError):
 class UnknownEnumMemberError(PgdormError, ValueError):
     """Raised when PostgreSQL returns a TypeTable or Enum value unknown to this app version."""
 
-    enum_type: type[object]
-    value: object
+    enum_type: type[Enum]
+    value: EnumMemberValue
     table: str | None
     column: str | None
 
     def __init__(
         self,
-        enum_type: type[object],
-        value: object,
+        enum_type: type[Enum],
+        value: EnumMemberValue,
         *,
         table: str | None = None,
         column: str | None = None,

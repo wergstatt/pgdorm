@@ -80,7 +80,7 @@ def dorm_quotes_query(dormitory_id: int) -> Select[QuoteSummary]:
 
 Instead of hand-wiring `Region`, `Dormitory`, `Room`, `Guest`, `Booking`, `RoomAssignment`, `BookingGuest`, `RatePlan`, `StayQuote`, and polymorphic `Payment` rows column by column, `pgdorm.testing` factories inspect your `pgd.Table` schema metadata and synthesize valid non-overlapping values, unique keys, and parent dependencies automatically:
 
-- **`build(...)` and `build_many(...)`** synthesize valid unsaved `pgd.Table` rows synchronously with zero database I/O — ideal for pure-Python unit assertions or feeding straight into 1-RTT `pool.insert_many(...)`.
+- **`build(...)` and `build_many(...)`** synthesize valid unsaved `pgd.Table` rows synchronously with zero database I/O — ideal for pure-Python unit assertions or feeding straight into 1-RTT `pool.insert(...)`.
 - **1-RTT parentless `create(...)`** detects when no missing required FK parents need to be inserted and executes a single `INSERT ... RETURNING` with no transaction wrapper.
 - **Nested self-FK and role-named overrides** (`region={"code": "PT", "parent_region": {"code": "EU"}}`, `primary_guest=lead`) build arbitrary parent hierarchies inline.
 - **`use=` and automatic diamond sharing**: passing `use=lisbon` anchors every ancestor edge targeting `Dormitory` (including composite-FK `StayQuote -> RatePlan`), and creating a standalone `RoomAssignment` automatically shares **one** `Dormitory` across both `Room` and `Booking`.

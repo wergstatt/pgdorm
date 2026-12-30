@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
-    DdlAction,
     HasSchemaAttr,
     HasTableAttr,
     MigrationError,
@@ -180,11 +179,11 @@ def _step_protection_event(step: MigrationStep) -> str | None:
         return "drop"
     if step.op_kind in _PROTECTION_ADD_KINDS:
         return "add"
-    if step.op_kind == "set_append_only" and isinstance(step.action, DdlAction):
-        up_sql = step.action.ddl.sql.upper()
-        if "DROP TRIGGER" in up_sql:
+    if step.op_kind == "set_append_only":
+        desc = step.description.lower()
+        if desc.startswith("drop "):
             return "drop"
-        if "CREATE TRIGGER" in up_sql or "CREATE OR REPLACE TRIGGER" in up_sql:
+        if desc.startswith("create ") and "trigger " in desc:
             return "add"
     return None
 

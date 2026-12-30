@@ -1,7 +1,7 @@
 """Reusable test fixtures for codec drift, schema verification, include(), and partitions."""
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
@@ -309,3 +309,26 @@ class DomCatalogTreeDto:
     dom_catalog_id: int
     title: str
     bundles: list[DomBundleTreeDto]
+
+
+class RichJsonRow(pgd.Table, schema="codecs_dom"):
+    rich_json_row_id: pgd.Col[int] = pgd.pk()
+    label: pgd.Col[str] = pgd.col()
+    amount: pgd.Col[Decimal] = pgd.col()
+    amounts: pgd.Col[list[Decimal]] = pgd.col()
+    ts: pgd.Col[datetime] = pgd.col()
+    dur: pgd.Col[timedelta] = pgd.col()
+    span: pgd.Col[pgd.types.Range[datetime]] = pgd.col()
+    num_span: pgd.Col[pgd.types.Range[Decimal]] = pgd.col()
+    int_span: pgd.Col[pgd.types.Range[int]] = pgd.col()
+    day: pgd.Col[date] = pgd.col()
+    at_time: pgd.Col[time] = pgd.col()
+
+
+class RichJsonChild(pgd.Table, schema="codecs_dom"):
+    rich_json_child_id: pgd.Col[int] = pgd.pk()
+    rich_json_row_id: pgd.Col[int] = pgd.fk(RichJsonRow, on_delete=OnDelete.CASCADE)
+    fee: pgd.Col[Decimal] = pgd.col()
+    at: pgd.Col[datetime] = pgd.col()
+    interval_len: pgd.Col[timedelta] = pgd.col()
+    slot: pgd.Col[pgd.types.Range[datetime]] = pgd.col()

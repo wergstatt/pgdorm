@@ -22,7 +22,6 @@ from pgdorm.model import (
     TableInfo,
     TypeDecorator,
     TypeTable,
-    UnknownEnumMemberError,
 )
 from pgdorm.query._internal import (
     FieldPostSpec,
@@ -95,29 +94,6 @@ def _is_safe_ident(name: str) -> bool:
     return name.isidentifier() and not keyword.iskeyword(name)
 
 
-def _raise_unknown_enum(
-    enum_cls: type[object], val: object, label: str, exc: BaseException
-) -> Never:
-    if "." in label:
-        table, column = label.split(".", 1)
-    else:
-        table, column = None, (label or None)
-    raise UnknownEnumMemberError(enum_cls, val, table=table, column=column) from exc
-
-
-def _coerce_enum_post(val: object, enum_cls: type[object], label: str = "") -> object:
-    if isinstance(val, list):
-        return [None if item is None else _coerce_enum_post(item, enum_cls, label) for item in val]
-    if isinstance(val, enum_cls):
-        return val
-    try:
-        if isinstance(val, str) and issubclass(enum_cls, int):
-            return enum_cls(int(val))
-        return enum_cls(val)
-    except ValueError as exc:
-        _raise_unknown_enum(enum_cls, val, label, exc)
-
-
 def _wrap_str_fn(fn: Callable[[str], object]) -> Callable[[object], object]:
     return lambda v: fn(v) if isinstance(v, str) else v
 
@@ -158,7 +134,7 @@ def _single_member_text_coercer(
     if origin is dict:
         return _wrap_str_fn(json.loads)
     if isinstance(m, type) and issubclass(m, Enum):
-        return lambda v, _ec=m, _lbl=label: _coerce_enum_post(v, _ec, _lbl)
+        return lambda v, _ec=m, _lbl=label: _tp.coerce_enum_post(v, _ec, _lbl)
     return _temporal_or_range_coercer(m, origin, allows_inf=allows_inf, label=label)
 
 
@@ -239,7 +215,7 @@ def apply_field_post(val: object, spec: FieldPostSpec) -> object:
         if (db_coercer := _decorator_text_coercer(type_dec, label)) is not None:
             val = db_coercer(val)
         val = type_dec.process_result_value(val)
-    return val if enum_cls is None else _coerce_enum_post(val, enum_cls, label)
+    return val if enum_cls is None else _tp.coerce_enum_post(val, enum_cls, label)
 
 
 def _interval_kind(col: ColBase[object]) -> str | None:
@@ -268,7 +244,7 @@ def column_post(col: ColBase[object]) -> Callable[[object], object] | None:
     if proc is None and enum_cls is None and kind is None and txt_coerce is None:
         return None
 
-    owner_meta = TableInfo.try_of(col.owner)
+    owner_meta = TableInfo.try_of(col.owner) if isinstance(col, ColBase) else None
     col_label = f"{owner_meta.table}.{col.name}" if owner_meta is not None else col.name
 
     def _post(val: object) -> object:
@@ -278,7 +254,7 @@ def column_post(col: ColBase[object]) -> Callable[[object], object] | None:
             val = _tp.coerce_pg_interval_kind(val, kind, col.name)
         if proc is not None:
             val = proc(val)
-        return val if enum_cls is None else _coerce_enum_post(val, enum_cls, col_label)
+        return val if enum_cls is None else _tp.coerce_enum_post(val, enum_cls, col_label)
 
     return _post
 
@@ -458,7 +434,7 @@ class _Gen:
             pk = info.pk_order[0] if info.pk_order else ""
             tt_label = f"{info.table}.{pk}" if pk else info.table
             return (
-                f"{self.bind(_coerce_enum_post)}"
+                f"{self.bind(_tp.coerce_enum_post)}"
                 f"({by_name.get(pk, fields[0][1])}, {self.bind(cls)}, {tt_label!r})"
             )
         disc = next((c for c, o in info.columns.items() if o.is_discriminator), None)
@@ -470,7 +446,7 @@ class _Gen:
             tag = self.temp(
                 self.convert(
                     tag,
-                    lambda v, _ec=enum_cls, _lbl=disc_label: _coerce_enum_post(v, _ec, _lbl),
+                    lambda v, _ec=enum_cls, _lbl=disc_label: _tp.coerce_enum_post(v, _ec, _lbl),
                 )
             )
         head = "if"

@@ -559,60 +559,34 @@ def test_single_site_generated_and_partition_key_declarations_and_guardrails() -
 
 def test_partition_key_default_and_created_at_partition_by() -> None:
     import importlib
-    from datetime import datetime
 
     import pgdorm.migrate as pgdm
+    from tests.test_support.model_schema_fixtures import PartCaLog, PartDefLog
 
     compiled_ddl = importlib.import_module("pgdorm.query._internal").CompiledDdl
-    ps = pgd.enums.PartitionStrategy
 
-    ns_def: dict[str, object] = {
-        "__annotations__": {
-            "part_def_log_id": _C[int],
-            "at": _C[datetime],
-            "msg": _C[str],
-        },
-        "part_def_log_id": pgd.pk(),
-        "at": pgd.partition_key(ps.RANGE, default=pgd.fn.now()),
-        "msg": pgd.col(),
-    }
-    part_def_log: type[pgd.Table] = type("PartDefLog", (pgd.Table,), ns_def, schema="ops")
-    assert part_def_log.__pg_meta__.pk_order == ("part_def_log_id", "at")
-    assert part_def_log.__pg_meta__.columns["at"].default_sql == "now()"
-    ddl_def = "\n".join(
-        d.sql for d in compiled_ddl.create_table_from_ir(part_def_log._to_ir_spec())
-    )
+    assert PartDefLog.__pg_meta__.pk_order == ("part_def_log_id", "at")
+    assert PartDefLog.__pg_meta__.columns["at"].default_sql == "now()"
+    ddl_def = "\n".join(d.sql for d in compiled_ddl.create_table_from_ir(PartDefLog._to_ir_spec()))
     assert "DEFAULT now()" in ddl_def
     assert "PARTITION BY RANGE (at)" in ddl_def
-    ins_def = pgd.compile(pgd.insert(part_def_log).values(part_def_log(msg="hello"))).sql
+    ins_def = pgd.compile(pgd.insert(PartDefLog).values(PartDefLog(msg="hello"))).sql
     assert '"at"' not in ins_def
     assert "(msg)" in ins_def
 
-    ns_ca: dict[str, object] = {
-        "__annotations__": {
-            "part_ca_log_id": _C[int],
-            "created_at": _C[datetime],
-            "msg": _C[str],
-        },
-        "part_ca_log_id": pgd.pk(),
-        "created_at": pgd.created_at(),
-        "msg": pgd.col(),
-        "__constraints__": classmethod(lambda cls: (pgd.PartitionBy.range(cls.created_at),)),
-    }
-    part_ca_log: type[pgd.Table] = type("PartCaLog", (pgd.Table,), ns_ca, schema="ops")
-    assert part_ca_log.__pg_meta__.pk_order == ("part_ca_log_id", "created_at")
-    ca_col = part_ca_log.__pg_meta__.columns["created_at"]
+    assert PartCaLog.__pg_meta__.pk_order == ("part_ca_log_id", "created_at")
+    ca_col = PartCaLog.__pg_meta__.columns["created_at"]
     assert ca_col.primary_key is True
     assert ca_col.partition_key is True
     assert ca_col.default_sql == "now()"
-    ddl_ca = "\n".join(d.sql for d in compiled_ddl.create_table_from_ir(part_ca_log._to_ir_spec()))
+    ddl_ca = "\n".join(d.sql for d in compiled_ddl.create_table_from_ir(PartCaLog._to_ir_spec()))
     assert "DEFAULT now()" in ddl_ca
     assert "PARTITION BY RANGE (created_at)" in ddl_ca
-    ins_ca = pgd.compile(pgd.insert(part_ca_log).values(part_ca_log(msg="world"))).sql
+    ins_ca = pgd.compile(pgd.insert(PartCaLog).values(PartCaLog(msg="world"))).sql
     assert "created_at" not in ins_ca
     assert "(msg)" in ins_ca
 
-    snap = pgdm.snapshot_from_tables(part_def_log, part_ca_log, schema="ops")
+    snap = pgdm.snapshot_from_tables(PartDefLog, PartCaLog, schema="ops")
     def_cols = {c.name: c for c in snap.tables["part_def_log"].columns}
     ca_cols = {c.name: c for c in snap.tables["part_ca_log"].columns}
     assert def_cols["at"].default_sql == "now()"

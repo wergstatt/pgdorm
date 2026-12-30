@@ -1,7 +1,10 @@
 """PEP 681 column field specifiers (`pk`, `col`, `fk`, `self_fk`, `logical_fk`, ...)."""
 
 from collections.abc import Callable, Sequence
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Literal, overload
+from uuid import UUID
 
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete, PartitionStrategy, UniqueNulls
 from pgdorm.model._expr import (
@@ -479,12 +482,27 @@ def _resolve_partition_strategy(
     return fk, strategy
 
 
+type _PartitionDefault = (
+    ServerDefault
+    | ExprBase
+    | UnsetType
+    | int
+    | str
+    | bool
+    | date
+    | datetime
+    | Decimal
+    | UUID
+    | None
+)
+
+
 @overload
 def partition_key(
     fk: PartitionStrategy | None = None,
     *,
     strategy: PartitionStrategy | None = None,
-    default: object = UNSET,
+    default: _PartitionDefault = UNSET,
     comment: str | None = None,
 ) -> _FieldReturn: ...
 
@@ -497,7 +515,7 @@ def partition_key(
     strategy: PartitionStrategy | None = None,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     options: FkOptions | None = None,
-    default: object = UNSET,
+    default: _PartitionDefault = UNSET,
     comment: str | None = None,
 ) -> _FieldReturn: ...
 
@@ -509,7 +527,7 @@ def partition_key(
     strategy: PartitionStrategy | None = None,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     options: FkOptions | None = None,
-    default: object = UNSET,
+    default: _PartitionDefault = UNSET,
     comment: str | None = None,
 ) -> _FieldReturn:
     validate_comment(comment)

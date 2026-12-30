@@ -155,6 +155,9 @@ class _StubEngine:
         self.search_path_sql: str | None = None
         self.released: list[object] = []
 
+    def wants_per_stmt_timing(self) -> bool:
+        return False
+
     def record_flush(self, *_args: object, **_kwargs: object) -> None:
         pass
 

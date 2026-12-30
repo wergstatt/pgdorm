@@ -7,30 +7,19 @@ from pathlib import Path
 import pytest
 
 import pgdorm.migrate as pgdm
-from pgdorm.migrate._catalog import (
-    ColumnSnapshot,
-    MigrationPlan,
-    SchemaSnapshot,
-    TableSnapshot,
-)
-from pgdorm.migrate._cli import run_cli
-from pgdorm.migrate._cli._format import format_plan_hazards
-from pgdorm.migrate._cli._online import _handle_render_online
-from pgdorm.migrate._cli._types import RenderCmd
-from pgdorm.migrate._exec._policy import MigrationPolicy
-from pgdorm.migrate._plan import (
-    AddColumn,
-    CreateTable,
-    apply_rename_overrides,
-    compile_plan,
-    diff_snapshots_with_renames,
-)
 from pgdorm.runtime import Pool
 
+_cli_format = importlib.import_module("pgdorm.migrate._cli._format")
+_cli_online = importlib.import_module("pgdorm.migrate._cli._online")
+_cli_types = importlib.import_module("pgdorm.migrate._cli._types")
+_plan_mod = importlib.import_module("pgdorm.migrate._plan")
 
-def _make_table_snap(name: str, *, cols: tuple[ColumnSnapshot, ...] = ()) -> TableSnapshot:
-    pk = ColumnSnapshot(name=f"{name}_id", pg_type="bigint", nullable=False, primary_key=True)
-    return TableSnapshot(
+
+def _make_table_snap(
+    name: str, *, cols: tuple[pgdm.ColumnSnapshot, ...] = ()
+) -> pgdm.TableSnapshot:
+    pk = pgdm.ColumnSnapshot(name=f"{name}_id", pg_type="bigint", nullable=False, primary_key=True)
+    return pgdm.TableSnapshot(
         name=name,
         schema="public",
         columns=(pk, *cols),
@@ -74,28 +63,30 @@ def test_discover_migrations_package_preserves_migrations_dir(
 def test_rename_table_collision_explains_new_model_took_over_old_name() -> None:
     old_snap = _make_table_snap(
         "entry",
-        cols=(ColumnSnapshot(name="label", pg_type="text", nullable=False),),
+        cols=(pgdm.ColumnSnapshot(name="label", pg_type="text", nullable=False),),
     )
     new_old_snap = _make_table_snap(
         "entry",
-        cols=(ColumnSnapshot(name="kind", pg_type="text", nullable=False),),
+        cols=(pgdm.ColumnSnapshot(name="kind", pg_type="text", nullable=False),),
     )
     renamed_snap = _make_table_snap(
         "ledger_entry",
-        cols=(ColumnSnapshot(name="label", pg_type="text", nullable=False),),
+        cols=(pgdm.ColumnSnapshot(name="label", pg_type="text", nullable=False),),
     )
-    current = SchemaSnapshot(schema="public", tables={"entry": old_snap})
-    desired = SchemaSnapshot(
+    current = pgdm.SchemaSnapshot(schema="public", tables={"entry": old_snap})
+    desired = pgdm.SchemaSnapshot(
         schema="public",
         tables={"entry": new_old_snap, "ledger_entry": renamed_snap},
     )
 
     with pytest.raises(ValueError, match="new model took over the old table name 'entry'"):
-        diff_snapshots_with_renames(current, desired, rename_tables=("entry=ledger_entry",))
+        _plan_mod.diff_snapshots_with_renames(
+            current, desired, rename_tables=("entry=ledger_entry",)
+        )
 
-    ops = (CreateTable(table=renamed_snap),)
+    ops = (pgdm.CreateTable(table=renamed_snap),)
     with pytest.raises(ValueError, match="new model took over the old table name 'entry'"):
-        apply_rename_overrides(
+        _plan_mod.apply_rename_overrides(
             ops,
             schema="public",
             current=current,
@@ -103,7 +94,6 @@ def test_rename_table_collision_explains_new_model_took_over_old_name() -> None:
         )
 
 
-@pytest.mark.asyncio
 async def test_render_offline_prints_plan_hazards_to_stderr(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -145,7 +135,7 @@ async def test_render_offline_prints_plan_hazards_to_stderr(
     monkeypatch.chdir(tmp_path)
     importlib.invalidate_caches()
     try:
-        rc = await run_cli(
+        rc = await pgdm.run_cli(
             [
                 "migration",
                 "render",
@@ -165,37 +155,38 @@ async def test_render_offline_prints_plan_hazards_to_stderr(
         sys.modules.pop("render_hazard_app", None)
 
 
-@pytest.mark.asyncio
 async def test_render_online_prints_plan_hazards_to_stderr(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    plan = compile_plan(
+    plan = pgdm.compile_plan(
         (
-            AddColumn(
+            pgdm.AddColumn(
                 table="ticket",
-                column=ColumnSnapshot(name="priority", pg_type="bigint", nullable=False),
+                column=pgdm.ColumnSnapshot(name="priority", pg_type="bigint", nullable=False),
             ),
         ),
         schema="public",
         title="add priority",
     )
-    assert "add_not_null_without_default" in format_plan_hazards(plan)
+    assert "add_not_null_without_default" in _cli_format.format_plan_hazards(plan)
 
     app = pgdm.MigrationApp(schema="public", migrations_dir=tmp_path)
 
-    async def _fake_plan_with_live(*args: object, **kwargs: object) -> tuple[MigrationPlan, None]:
+    async def _fake_plan_with_live(
+        *args: object, **kwargs: object
+    ) -> tuple[pgdm.MigrationPlan, None]:
         return plan, None
 
     monkeypatch.setattr(app, "_plan_with_live", _fake_plan_with_live)
     fake_pool = Pool.__new__(Pool)
-    rc = await _handle_render_online(
-        RenderCmd(title="add priority", stdout=True),
+    rc = await _cli_online._handle_render_online(
+        _cli_types.RenderCmd(title="add priority", stdout=True),
         app,
         fake_pool,
         "public",
-        MigrationPolicy(),
+        pgdm.MigrationPolicy(),
     )
     assert rc == 0
     captured = capsys.readouterr()

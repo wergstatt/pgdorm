@@ -340,13 +340,24 @@ def test_eight_column_select_and_server_json_wrapping() -> None:
     )
     compiled = compile_statement(q8.tag("items.list"))
     wrapped_arr = compiled.wrap_server_json(False)
-    assert wrapped_arr.sql.startswith(
-        "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM ("
-    )
+    assert wrapped_arr.sql.startswith("SELECT coalesce(json_agg(json_build_object(")
+    assert "AT TIME ZONE 'UTC'" in wrapped_arr.sql
     assert wrapped_arr.sql.endswith("\n/* op:items.list */")
 
     wrapped_one = compiled.wrap_server_json(True)
-    assert wrapped_one.sql.startswith("SELECT row_to_json(_pgdorm_j)\nFROM (")
+    assert wrapped_one.sql.startswith("SELECT json_build_object(")
+
+    # Simple table without numeric/timestamptz/interval/range columns keeps row_to_json fast path
+    q_simple = pgd.select(DoorEvent).columns(
+        DoorEvent.door_event_id,
+        DoorEvent.dormitory_id,
+        DoorEvent.badge_code,
+        DoorEvent.granted,
+    )
+    simple_arr = compile_statement(q_simple.tag("items.simple")).wrap_server_json(False)
+    assert simple_arr.sql.startswith(
+        "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM ("
+    )
 
     # DML without RETURNING fails wrap_server_json
     del_q = compile_statement(pgd.delete(DoorEvent).where(DoorEvent.door_event_id == 0))

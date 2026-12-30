@@ -24,11 +24,32 @@ class _FakeListenConn:
         self.is_closed = False
         self._closed_after_none = closed_after_none
         self.listened: list[str] = []
+        self.handshake = _wt.HandshakeResult(
+            server_version="19.0",
+            server_version_num=190_000,
+            backend_pid=123,
+            tls_active=False,
+            channel_binding=False,
+        )
 
     async def execute_batch(self, stmts: list[object]) -> list[object]:
+        out: list[object] = []
         for s in stmts:
-            self.listened.append(getattr(s, "sql", ""))
-        return []
+            sql = getattr(s, "sql", "")
+            self.listened.append(sql)
+            rows = [(123,)] if "pg_backend_pid" in sql else []
+            out.append(
+                _wt.WireStmtResult(
+                    columns=(),
+                    rows=rows,
+                    rows_affected=len(rows),
+                    command_tag="SELECT" if rows else "LISTEN",
+                    prepared_hit=False,
+                    sql=sql,
+                    op_tag=None,
+                )
+            )
+        return out
 
     async def wait_notification(self, *, timeout_s: float | None = None) -> object:
         _ = timeout_s

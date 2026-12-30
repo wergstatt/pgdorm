@@ -76,6 +76,34 @@ AlterColumnType(*, table: str, column: str, old_type: str | None = None, new_typ
 
 AlterConstraintEnforced(*, table: str, name: str, enforced: bool)
 
+### `AlterConstraintDeferrable` {#AlterConstraintDeferrable}
+
+<!-- dorm:sig pgdorm.migrate:AlterConstraintDeferrable -->
+<!-- /dorm:sig -->
+
+Toggle a constraint's `DEFERRABLE` / `INITIALLY DEFERRED` attributes (`ALTER TABLE ... ALTER CONSTRAINT ...`).
+
+### `AttachPartition` {#AttachPartition}
+
+<!-- dorm:sig pgdorm.migrate:AttachPartition -->
+<!-- /dorm:sig -->
+
+Attach an existing standalone table as a partition of a partitioned parent table (`ALTER TABLE ... ATTACH PARTITION ...`). Used by zero-copy range partitioning cutovers (`plan_range_partition_cutover`).
+
+### `DropIdentity` {#DropIdentity}
+
+<!-- dorm:sig pgdorm.migrate:DropIdentity -->
+<!-- /dorm:sig -->
+
+Remove `GENERATED ... AS IDENTITY` from a column (`ALTER TABLE ... ALTER COLUMN ... DROP IDENTITY [IF EXISTS]`).
+
+### `SyncIdentitySequence` {#SyncIdentitySequence}
+
+<!-- dorm:sig pgdorm.migrate:SyncIdentitySequence -->
+<!-- /dorm:sig -->
+
+Advance a table's identity sequence past `MAX(<column>)` from a source table (used during zero-copy range partitioning cutovers so newly inserted IDs never collide with legacy rows).
+
 ### `AlterTableStorageParams` {#AlterTableStorageParams}
 
 <!-- dorm:sig pgdorm.migrate:AlterTableStorageParams -->

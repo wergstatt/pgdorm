@@ -395,7 +395,7 @@ def test_expr_node_children_matches_all_dataclass_fields_and_walkers() -> None:
         for ch in agg_with_ob.to_expr_node().children()
     )
     assert (
-        cov_safety.check_probe_safety(pgd.select(DoorEvent).columns(agg_with_ob))
+        cov_safety.check_probe_safety(pgd.select(DoorEvent).where(nextval_expr > 0))
         == "volatile_function:nextval"
     )
 

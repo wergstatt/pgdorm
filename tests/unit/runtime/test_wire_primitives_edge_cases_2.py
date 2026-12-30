@@ -91,12 +91,10 @@ async def test_raw_listener_guardrails_errors_and_reconnect() -> None:
     )
     holder.append(l_abort)
     assert await l_abort._reconnect() is False
-    assert (
+    with pytest.raises(pgd.errors.WireTransportError, match="LISTEN connection closed"):
         await rl.RawListener(
             StubPgConn(closed=True), ["ch"], connect_fn=_no_connect, auto_reconnect=False
         ).recv()
-        is None
-    )
 
 
 async def test_engine_helpers_silent_wire_secrets_and_search_path() -> None:
