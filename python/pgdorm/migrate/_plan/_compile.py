@@ -1,10 +1,13 @@
 """Plan compiler converting typed `MigrationOp` sequences into a hazard-checked `MigrationPlan`."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
+    DdlAction,
     HasSchemaAttr,
     HasTableAttr,
+    MigrationError,
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
@@ -18,6 +21,7 @@ from pgdorm.migrate._plan._ops_constraints_misc import DropConstraint
 from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex
 from pgdorm.migrate._plan._ops_table import CreateTable, RenameTable
 from pgdorm.migrate._plan._versioning import (
+    Migration,
     compute_checksum,
     format_migration_slug,
     new_migration_version,
@@ -152,6 +156,100 @@ def _unindexed_type_change_hazards(
     return hazards
 
 
+_PROTECTION_DROP_KINDS: frozenset[str] = frozenset(
+    {"drop_policy", "drop_constraint", "drop_not_null", "disable_rls"}
+)
+_PROTECTION_ADD_KINDS: frozenset[str] = frozenset(
+    {
+        "create_policy",
+        "add_check",
+        "add_foreign_key",
+        "add_unique",
+        "add_exclude",
+        "set_not_null",
+        "enable_rls",
+    }
+)
+_TX_BARRIER_KINDS: frozenset[str] = frozenset(
+    {"rename_table", "rename_column", "alter_column_type", "drop_table", "drop_schema"}
+)
+
+
+def _step_protection_event(step: MigrationStep) -> str | None:
+    if step.op_kind in _PROTECTION_DROP_KINDS:
+        return "drop"
+    if step.op_kind in _PROTECTION_ADD_KINDS:
+        return "add"
+    if step.op_kind == "set_append_only" and isinstance(step.action, DdlAction):
+        up_sql = step.action.ddl.sql.upper()
+        if "DROP TRIGGER" in up_sql:
+            return "drop"
+        if "CREATE TRIGGER" in up_sql or "CREATE OR REPLACE TRIGGER" in up_sql:
+            return "add"
+    return None
+
+
+def _make_unprotected_hazard(tbl: str) -> MigrationHazard:
+    return MigrationHazard(
+        level=HazardLevel.LOCK_SENSITIVE,
+        code="unprotected_window_across_tx",
+        table=tbl,
+        message=(
+            f"Drops and recreates protection on {tbl} across separate "
+            "transactions; if an intermediate step fails, the table stays "
+            "unprotected. Pass Migration(..., atomic=True) to execute all "
+            "steps in one transaction."
+        ),
+    )
+
+
+def _unprotected_window_hazards(steps: Sequence[MigrationStep]) -> list[MigrationHazard]:
+    dropped_tx: dict[str, int] = {}
+    warned: set[str] = set()
+    hazards: list[MigrationHazard] = []
+    tx_idx = 0
+    for step in steps:
+        if not step.transactional or step.separate_tx or step.op_kind in _TX_BARRIER_KINDS:
+            tx_idx += 1
+        tbl = step.target_table
+        event = _step_protection_event(step) if tbl else None
+        if tbl and event == "drop":
+            dropped_tx.setdefault(tbl, tx_idx)
+        elif (
+            tbl
+            and event == "add"
+            and tbl in dropped_tx
+            and tx_idx > dropped_tx[tbl]
+            and tbl not in warned
+        ):
+            warned.add(tbl)
+            dropped_tx.pop(tbl, None)
+            hazards.append(_make_unprotected_hazard(tbl))
+        if not step.transactional or step.separate_tx:
+            tx_idx += 1
+    return hazards
+
+
+def compile_migration(
+    mig: Migration,
+    *,
+    schema: str = "public",
+    online: bool = True,
+) -> MigrationPlan:
+    """Compile a versioned `Migration` (validating and marking `atomic=True` if requested)."""
+    plan = compile_plan(mig.ops, schema=schema, version=mig.version, title=mig.title, online=online)
+    if not mig.atomic:
+        return plan
+    for step in plan.steps:
+        if not step.transactional:
+            raise MigrationError(
+                f"Migration(atomic=True) cannot run non-transactional step "
+                f"'{step.description}' ({step.op_kind}) inside a single transaction"
+            )
+    filtered = tuple(h for h in plan.hazards if h.code != "unprotected_window_across_tx")
+    return replace(plan, atomic=True, hazards=filtered)
+
+
 def compile_plan(
     ops: Sequence[PlanOp],
     *,
@@ -202,6 +300,7 @@ def compile_plan(
             target_snapshot=target_snapshot,
         )
     )
+    all_hazards.extend(_unprotected_window_hazards(all_steps))
     if current_snapshot is not None and target_snapshot is not None:
         all_hazards.extend(full_role_revocation_hazards(current_snapshot, target_snapshot))
 

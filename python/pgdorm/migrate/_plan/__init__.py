@@ -1,5 +1,6 @@
 """`pgdorm.migrate._plan` facade: ops, diff, ordering, compilation, render, replay, and rebase."""
 
+from pgdorm.migrate._plan._compile import compile_migration as compile_migration
 from pgdorm.migrate._plan._compile import compile_plan as compile_plan
 from pgdorm.migrate._plan._diff import detect_drift as detect_drift
 from pgdorm.migrate._plan._diff import detect_potential_renames as detect_potential_renames

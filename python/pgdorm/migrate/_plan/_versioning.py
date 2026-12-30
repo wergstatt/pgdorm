@@ -176,6 +176,7 @@ class Migration:
     before_snapshot_hash: str | None = None
     after_snapshot_hash: str | None = None
     replaces: tuple[str, ...] = ()
+    atomic: bool = False
 
     def __init__(
         self,
@@ -186,9 +187,12 @@ class Migration:
         before_snapshot_hash: str | None = None,
         after_snapshot_hash: str | None = None,
         replaces: Sequence[str] = (),
+        atomic: bool = False,
     ) -> None:
         if not isinstance(version, str) or not version.strip():
             raise ValueError("Migration requires a non-empty `version`")
+        if not isinstance(atomic, bool):
+            raise TypeError(f"Migration `atomic` must be bool, got {type(atomic).__name__}")
         format_migration_slug(version, title)
         object.__setattr__(self, "version", version)
         object.__setattr__(self, "title", title)
@@ -196,6 +200,7 @@ class Migration:
         object.__setattr__(self, "before_snapshot_hash", before_snapshot_hash)
         object.__setattr__(self, "after_snapshot_hash", after_snapshot_hash)
         object.__setattr__(self, "replaces", tuple(replaces))
+        object.__setattr__(self, "atomic", atomic)
 
     @property
     def slug(self) -> str:

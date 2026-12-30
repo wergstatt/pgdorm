@@ -71,6 +71,7 @@ from pgdorm.migrate._plan import (
     AddForeignKey,
     CreateTable,
     Migration,
+    compile_migration,
     compile_plan,
     diff_snapshots,
     diff_snapshots_with_renames,
@@ -745,12 +746,13 @@ async def plan_upgrade(
             continue
         if mig.version in applied_vers or (cutoff_ver and mig.version <= cutoff_ver):
             continue
-        plan = compile_plan(
-            mig.ops, schema=prim, version=mig.version, title=mig.title, online=pol.online
+        plan = compile_migration(mig, schema=prim, online=pol.online)
+        exec_steps = (
+            list(plan.steps) if plan.atomic else _hoist_transactional_before_cic(plan.steps)
         )
         groups = tuple(
             UpgradeStepGroup(steps=tuple(s for _, s in grp), transactional=is_tx)
-            for is_tx, grp in _group_steps(_hoist_transactional_before_cic(plan.steps))
+            for is_tx, grp in _group_steps(exec_steps, atomic=plan.atomic)
         )
         pending.append(PlannedMigrationUpgrade(migration=mig, plan=plan, groups=groups))
     return UpgradeDryRunPlan(schema=prim, migrations=tuple(pending))

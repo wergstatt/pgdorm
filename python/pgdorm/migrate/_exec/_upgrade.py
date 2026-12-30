@@ -51,7 +51,7 @@ from pgdorm.migrate._plan import (
     CreateTable,
     DropSchema,
     Migration,
-    compile_plan,
+    compile_migration,
 )
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import TableInfo
@@ -304,9 +304,7 @@ async def _apply_single_migration(
     chain: _UpgradeChainCtx,
     opts: _SingleMigRunOpts,
 ) -> MigrationRecord:
-    plan = compile_plan(
-        mig.ops, schema=chain.prim, version=mig.version, title=mig.title, online=chain.pol.online
-    )
+    plan = compile_migration(mig, schema=chain.prim, online=chain.pol.online)
     managed_schs = (
         resolve_managed_schemas(chain.prim, chain.tbls, schemas=chain.explicit_schemas, ops=mig.ops)
         if chain.explicit_schemas

@@ -330,8 +330,8 @@ async def _run_compiled_plan(
             locked_by=owner,
         ),
     )
-    exec_steps = _hoist_transactional_before_cic(plan.steps)
-    groups = _group_steps(exec_steps)
+    exec_steps = list(plan.steps) if plan.atomic else _hoist_transactional_before_cic(plan.steps)
+    groups = _group_steps(exec_steps, atomic=plan.atomic)
     token = ACTIVE_MIGRATION_LEASE.set(lease)
     try:
         async with LeaseHeartbeat(pool, lease) as hb:

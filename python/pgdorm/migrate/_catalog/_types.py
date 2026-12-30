@@ -251,6 +251,7 @@ class MigrationPlan:
     replaces: tuple[str, ...] = ()
     target_snapshot: SchemaSnapshot | None = None
     schemas: tuple[str, ...] = field(default=())
+    atomic: bool = False
 
     def __post_init__(self) -> None:
         if not self.slug:

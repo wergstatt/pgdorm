@@ -261,7 +261,13 @@ async def _record_and_raise_failure(
     detail = (
         f"Lock timeout on step {b_idx} ({b_step.description}): {exc}"
         if is_lock_timeout
-        else str(exc)
+        else (
+            f"{exc} (PostgreSQL forbids mixing row mutations with structural ALTER TABLE "
+            "operations such as rename/alter_column_type/drop in one transaction due to "
+            "pending trigger events; split into separate migrations or drop atomic=True)"
+            if sqlstate_of(exc) == "55006"
+            else str(exc)
+        )
     )
     await record_step_event(
         pool,
@@ -277,6 +283,8 @@ async def _record_and_raise_failure(
     )
     if is_lock_timeout:
         raise MigrationLockError(detail) from exc
+    if sqlstate_of(exc) == "55006":
+        raise MigrationError(detail) from exc
     raise exc
 
 

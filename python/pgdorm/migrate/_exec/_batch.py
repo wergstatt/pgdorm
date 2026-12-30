@@ -125,8 +125,12 @@ def _flush_tx_group(
 
 def _group_steps(
     steps: Sequence[MigrationStep],
+    *,
+    atomic: bool = False,
 ) -> list[tuple[bool, list[tuple[int, MigrationStep]]]]:
     """Partition steps into transactional batches and standalone non-transactional groups."""
+    if atomic:
+        return [(True, list(enumerate(steps)))] if steps else []
     groups: list[tuple[bool, list[tuple[int, MigrationStep]]]] = []
     current_tx: list[tuple[int, MigrationStep]] = []
     for idx, step in enumerate(steps):
