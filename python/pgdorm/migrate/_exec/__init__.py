@@ -1,10 +1,10 @@
 """`pgdorm.migrate._exec` facade: ledger tables, execution policies, runners, and `MigrationApp`."""
 
 from pgdorm.migrate._exec._app import MigrationApp as MigrationApp
+from pgdorm.migrate._exec._apply_ddl import apply_ddl as apply_ddl
 from pgdorm.migrate._exec._backfill import backfill_batches as backfill_batches
 from pgdorm.migrate._exec._baseline import baseline_schema as baseline_schema
 from pgdorm.migrate._exec._batch import _group_steps as _group_steps
-from pgdorm.migrate._exec._batch import apply_ddl as apply_ddl
 from pgdorm.migrate._exec._batch import execute_step as execute_step
 from pgdorm.migrate._exec._batch import is_duplicate_role_error as is_duplicate_role_error
 from pgdorm.migrate._exec._batch import run_idempotent_create_role as run_idempotent_create_role

@@ -424,8 +424,7 @@ def test_exec_policy_upgrade_baseline_and_verify_helpers() -> None:
 
 
 async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
-    batch_mod, lq_mod, ledger_mod = (
-        _mod("pgdorm.migrate._exec._batch"),
+    lq_mod, ledger_mod = (
         _mod("pgdorm.migrate._exec._ledger_queries"),
         _mod("pgdorm.migrate._exec._ledger"),
     )
@@ -481,14 +480,15 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
     )
     assert got_app is app_rec
     assert got_fail is None
+    apply_mod = _mod("pgdorm.migrate._exec._apply_ddl")
     role_step = pgdm.MigrationStep(
         op_kind="create_role", description="r", action=cat.DdlAction(ddl=object())
     )
     py_step = pgdm.MigrationStep(
         op_kind="run_python", description="p", action=cat.PythonAction(name="p", fn=lambda _c: None)
     )
-    assert not batch_mod._can_pipeline_ddl_steps((role_step, role_step))
-    assert not batch_mod._can_pipeline_ddl_steps((py_step, py_step))
+    assert not apply_mod._can_pipeline_group(((0, role_step), (1, role_step)))
+    assert not apply_mod._can_pipeline_group(((0, py_step), (1, py_step)))
     run_rec = _rec(6, "20260102_bbbbbb", status=1)
     with pytest.raises(pgdm.MigrationLockError, match="already holds the lease"):
         await ledger_mod._acquire_with_parent_check(

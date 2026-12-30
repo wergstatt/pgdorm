@@ -421,14 +421,24 @@ class _PoolDdlMixin:
             return targets
         return (self._registry,) if self._registry is not None else ()
 
-    async def create_all(self, *targets: RegistryItem) -> list[str]:
+    async def create_all(
+        self, *targets: RegistryItem, lock_timeout: str | None = "2s"
+    ) -> list[str]:
         return await execute_create_all(
-            self._ddl_engine, self._resolve_ddl_targets(targets), search_path=self._search_path
+            self._ddl_engine,
+            self._resolve_ddl_targets(targets),
+            search_path=self._search_path,
+            lock_timeout=lock_timeout,
         )
 
-    async def drop_all(self, *targets: RegistryItem, cascade: bool = False) -> list[str]:
+    async def drop_all(
+        self, *targets: RegistryItem, cascade: bool = False, lock_timeout: str | None = "2s"
+    ) -> list[str]:
         return await execute_drop_all(
-            self._ddl_engine, self._resolve_ddl_targets(targets), cascade=cascade
+            self._ddl_engine,
+            self._resolve_ddl_targets(targets),
+            cascade=cascade,
+            lock_timeout=lock_timeout,
         )
 
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> str:
@@ -484,9 +494,15 @@ class _PoolDdlMixin:
         *,
         concurrently: bool = False,
         finalize: bool = False,
+        lock_timeout: str | None = "2s",
     ) -> str:
         return await execute_detach_partition(
-            self._ddl_engine, parent, name, concurrently=concurrently, finalize=finalize
+            self._ddl_engine,
+            parent,
+            name,
+            concurrently=concurrently,
+            finalize=finalize,
+            lock_timeout=lock_timeout,
         )
 
     async def drop_partition(
@@ -496,9 +512,15 @@ class _PoolDdlMixin:
         *,
         concurrently: bool = True,
         if_exists: bool = False,
+        lock_timeout: str | None = "2s",
     ) -> str:
         return await execute_drop_partition(
-            self._ddl_engine, parent, name, concurrently=concurrently, if_exists=if_exists
+            self._ddl_engine,
+            parent,
+            name,
+            concurrently=concurrently,
+            if_exists=if_exists,
+            lock_timeout=lock_timeout,
         )
 
     async def attach_partition(
@@ -507,8 +529,11 @@ class _PoolDdlMixin:
         partition: type[Table] | str,
         *,
         bounds: PartitionBounds,
+        lock_timeout: str | None = "2s",
     ) -> str:
-        return await execute_attach_partition(self._ddl_engine, parent, partition, bounds=bounds)
+        return await execute_attach_partition(
+            self._ddl_engine, parent, partition, bounds=bounds, lock_timeout=lock_timeout
+        )
 
     async def simulate_scale(
         self,

@@ -471,11 +471,24 @@ def _is_non_tx_ddl(sql: str) -> bool:
     return len(words) >= 2 and words[1] == "DATABASE" and words[0] in ("CREATE", "DROP")
 
 
+def lock_timeout_wire_stmt(lock_timeout: str) -> WireStmt:
+    """Build a silent transaction-local `set_config('lock_timeout', ..., true)` wire frame."""
+    return WireStmt(
+        sql="SELECT set_config('lock_timeout', $1, true)",
+        params=(lock_timeout,),
+        param_oids=(25,),
+        result_binary=True,
+        cacheable=False,
+        silent=True,
+    )
+
+
 async def execute_standalone_ddl(
     engine: PoolEngine,
     ddl: CompiledDdl,
     *,
     allow_tx_search_path: bool = True,
+    lock_timeout: str | None = None,
 ) -> None:
     """Execute a CompiledDdl statement on PoolEngine."""
     stmt = ddl_to_wire(ddl)
@@ -507,8 +520,12 @@ async def execute_standalone_ddl(
             engine.release(conn)
         return
 
-    env = TxEnvelope.for_standalone(engine) if allow_tx_search_path else _EMPTY_ENVELOPE
-    batch, _ = env.wrap_one(stmt)
+    if allow_tx_search_path and lock_timeout is not None and not _is_non_tx_ddl(ddl.sql):
+        env = TxEnvelope.for_standalone(engine, force_tx=True)
+        batch, _ = env.wrap([lock_timeout_wire_stmt(lock_timeout), stmt])
+    else:
+        env = TxEnvelope.for_standalone(engine) if allow_tx_search_path else _EMPTY_ENVELOPE
+        batch, _ = env.wrap_one(stmt)
     conn = await engine.acquire()
     try:
         await conn.execute_batch(batch, on_flush=engine.record_flush)

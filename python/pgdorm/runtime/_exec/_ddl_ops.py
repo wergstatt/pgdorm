@@ -30,6 +30,7 @@ from pgdorm.runtime._exec._compile_wire import (
     TxEnvelope,
     ddl_to_wire,
     execute_standalone_ddl,
+    lock_timeout_wire_stmt,
 )
 from pgdorm.runtime._exec._exec_helpers import rollback_if_in_tx
 from pgdorm.runtime._exec._extensions import (
@@ -142,10 +143,13 @@ def _is_concurrent_ddl_race(exc: PgWireError) -> bool:
     return code == "XX000" and "tuple concurrently updated" in exc.fields.message.lower()
 
 
-async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
+async def _exec_tx_batch(
+    engine: PoolEngine, wires: Sequence[WireStmt], *, lock_timeout: str | None = None
+) -> None:
     if not wires:
         return
-    batch, _ = TxEnvelope.for_standalone(engine, force_tx=True).wrap(wires)
+    eff_wires = [lock_timeout_wire_stmt(lock_timeout), *wires] if lock_timeout else list(wires)
+    batch, _ = TxEnvelope.for_standalone(engine, force_tx=True).wrap(eff_wires)
     attempt = 0
     while True:
         conn = await engine.acquire()
@@ -191,6 +195,7 @@ async def execute_create_all(
     targets: Sequence[object],
     *,
     search_path: str | None = None,
+    lock_timeout: str | None = "2s",
 ) -> list[str]:
     tables = validate_create_all_targets(engine.pool_mode, targets)
     explicit_exts = extract_registry_extensions(targets)
@@ -216,7 +221,11 @@ async def execute_create_all(
 
     if not has_rbac:
         try:
-            await _exec_tx_batch(engine, [*sp_wires, *(ddl_to_wire(d) for d in ddls), *seed_wires])
+            await _exec_tx_batch(
+                engine,
+                [*sp_wires, *(ddl_to_wire(d) for d in ddls), *seed_wires],
+                lock_timeout=lock_timeout,
+            )
         except PostgresError as exc:
             _raise_gist_hint_if_applicable(exc)
             raise
@@ -232,7 +241,7 @@ async def execute_create_all(
             *seed_wires,
             *(ddl_to_wire(d) for d in plan.grant_and_rls_ddls),
         ]
-        await _exec_tx_batch(engine, main_wires)
+        await _exec_tx_batch(engine, main_wires, lock_timeout=lock_timeout)
         created_policies = [
             pol_ddl.sql
             for pol_ddl in plan.policy_ddls
@@ -254,6 +263,7 @@ async def execute_drop_all(
     targets: Sequence[object],
     *,
     cascade: bool = False,
+    lock_timeout: str | None = "2s",
 ) -> list[str]:
     tables = unpack_schema_targets(targets, method_name="drop_all")
     permanent = [
@@ -268,7 +278,7 @@ async def execute_drop_all(
         )
         for tbl in reversed(ordered)
     ]
-    await _exec_tx_batch(engine, [ddl_to_wire(d) for d in ddls])
+    await _exec_tx_batch(engine, [ddl_to_wire(d) for d in ddls], lock_timeout=lock_timeout)
     temp_keys = {
         f"{tbl.__pg_meta__.schema or 'pg_temp'}.{tbl.__pg_meta__.table}"
         for tbl in ordered
@@ -336,15 +346,21 @@ async def execute_attach_partition(
     *,
     bounds: PartitionBounds,
     conn: PgConnection | None = None,
+    lock_timeout: str | None = "2s",
 ) -> str:
     ddl = compile_attach_partition(parent, partition, bounds=bounds)
     if conn is not None:
+        stmts = (
+            [lock_timeout_wire_stmt(lock_timeout), ddl_to_wire(ddl)]
+            if lock_timeout is not None
+            else [ddl_to_wire(ddl)]
+        )
         try:
-            await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
+            await conn.execute_batch(stmts, on_flush=engine.record_flush)
         except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
             reraise_wire_error(exc)
     else:
-        await execute_standalone_ddl(engine, ddl)
+        await execute_standalone_ddl(engine, ddl, lock_timeout=lock_timeout)
     return ddl.sql
 
 
@@ -566,16 +582,24 @@ async def execute_detach_partition(
     *,
     concurrently: bool = False,
     finalize: bool = False,
+    lock_timeout: str | None = "2s",
 ) -> str:
     if concurrently and finalize:
         raise ValueError("cannot combine concurrently=True and finalize=True in detach_partition()")
     ddl = compile_detach_partition(parent, name, concurrently=concurrently, finalize=finalize)
     try:
-        await execute_standalone_ddl(engine, ddl, allow_tx_search_path=not concurrently)
+        await execute_standalone_ddl(
+            engine,
+            ddl,
+            allow_tx_search_path=not concurrently,
+            lock_timeout=None if concurrently else lock_timeout,
+        )
     except PostgresError as exc:
         if concurrently and exc.sqlstate == "55000" and "pending detach" in str(exc).lower():
             fin_ddl = compile_detach_partition(parent, name, concurrently=False, finalize=True)
-            await execute_standalone_ddl(engine, fin_ddl, allow_tx_search_path=True)
+            await execute_standalone_ddl(
+                engine, fin_ddl, allow_tx_search_path=True, lock_timeout=lock_timeout
+            )
             return fin_ddl.sql
         raise
     return ddl.sql
@@ -616,6 +640,7 @@ async def execute_drop_partition(
     *,
     concurrently: bool = True,
     if_exists: bool = False,
+    lock_timeout: str | None = "2s",
 ) -> str:
     """Safely detach and drop a partition of `parent`, recoverable across interruptions."""
     # Validate parent/name upfront via detach compiler
@@ -655,10 +680,16 @@ async def execute_drop_partition(
 
     if attached_to_parent:
         comment_ddl = CompiledDdl.comment_on_table(part_schema, part_table, marker)
-        await execute_standalone_ddl(engine, comment_ddl, allow_tx_search_path=True)
-        await execute_detach_partition(engine, parent, name, concurrently=concurrently)
+        await execute_standalone_ddl(
+            engine, comment_ddl, allow_tx_search_path=True, lock_timeout=lock_timeout
+        )
+        await execute_detach_partition(
+            engine, parent, name, concurrently=concurrently, lock_timeout=lock_timeout
+        )
 
-    await execute_standalone_ddl(engine, drop_ddl, allow_tx_search_path=True)
+    await execute_standalone_ddl(
+        engine, drop_ddl, allow_tx_search_path=True, lock_timeout=lock_timeout
+    )
     return drop_ddl.sql
 
 

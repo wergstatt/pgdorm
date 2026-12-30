@@ -121,8 +121,9 @@ class FakeConn(_prim.PgConnection):
         *,
         on_flush: Callable[[Any], None] | None = None,
         stmt_offset: int = 0,
+        report_stmt_index: bool = False,
     ) -> list[Any]:
-        _ = stmt_offset
+        _ = (stmt_offset, report_stmt_index)
         stmt_list: list[object] = list(stmts)
         self.batches.append(stmt_list)
         res = (

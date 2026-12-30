@@ -148,9 +148,15 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     from collections.abc import AsyncGenerator
     from contextlib import asynccontextmanager
 
+    apply_mod = importlib.import_module("pgdorm.migrate._exec._apply_ddl")
     enqueued_cqs: list[Any] = []
+    added_preludes: list[object] = []
 
     class _FakePipe:
+        def add(self, stmt: object) -> object:
+            added_preludes.append(stmt)
+            return None
+
         def _enqueue(self, _stmt: object, cq: object, *, with_handle: bool = True) -> None:
             _ = with_handle
             enqueued_cqs.append(cq)
@@ -169,12 +175,13 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
         async def transaction(self, *_a: object, **_kw: object) -> AsyncGenerator[_FakeTx]:
             yield _FakeTx()
 
-    await batch_mod.apply_ddl(
+    await apply_mod.apply_ddl(
         _FakeBatchPool(),
         pgdm.CreateSchema(schema="demo_s1"),
         pgdm.CreateSchema(schema="demo_s2"),
         schema="public",
     )
+    assert len(added_preludes) == 1
     assert len(enqueued_cqs) == 2
     assert all(cq.cacheable is False for cq in enqueued_cqs)
 
