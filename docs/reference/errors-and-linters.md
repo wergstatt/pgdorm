@@ -344,7 +344,7 @@ async def run_with_reconnect_retry[T](op: Callable[[], Awaitable[T]]) -> T:
         except pgd.errors.OutcomeUnknownError:
             # COMMIT was already on the wire; inspect database state before deciding to retry.
             raise
-        except (pgd.errors.ConnectionLostError, pgd.errors.PoolTimeoutError):
+        except pgd.errors.ConnectionLostError, pgd.errors.PoolTimeoutError:
             if attempt == 2:
                 raise
     raise AssertionError("unreachable")

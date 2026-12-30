@@ -106,10 +106,18 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
 
     # 5. Compile INET/CIDR/Interval/LIKE escaping and verify PgInfinity & typed error hierarchy.
     assert issubclass(pgd.errors.DatumVersionMismatchError, pgd.errors.PostgresError)
+    assert issubclass(pgd.errors.DeadlockDetectedError, pgd.errors.RetryablePgError)
+    assert issubclass(pgd.errors.SerializationFailureError, pgd.errors.RetryablePgError)
+    assert issubclass(pgd.errors.UndefinedTableError, pgd.errors.PostgresError)
+    assert issubclass(pgd.errors.UndefinedColumnError, pgd.errors.PostgresError)
     assert issubclass(pgd.errors.InFailedSqlTransactionError, pgd.errors.PostgresError)
     assert issubclass(pgd.errors.OnCommitError, (pgd.errors.PgdormError, ExceptionGroup))
-    assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.PgdormError)
-    assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.PgdormError)
+    assert issubclass(pgd.errors.AdminShutdownError, pgd.errors.ConnectionLostError)
+    assert issubclass(pgd.errors.WireTransportError, pgd.errors.ConnectionLostError)
+    assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.WireTransportError)
+    assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.WireTransportError)
+    assert issubclass(pgd.errors.PoolTimeoutError, (pgd.errors.PgdormError, TimeoutError))
+    assert issubclass(pgd.errors.UnknownEnumMemberError, (pgd.errors.PgdormError, ValueError))
     assert pgd.types.Interval(months=1, days=15).months == 1
     assert pgd.fn.escape_like("100%_vip") == r"100\%\_vip"
     assert date(2026, 1, 1) < pgd.enums.PgInfinity.POSITIVE

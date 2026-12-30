@@ -141,7 +141,7 @@ async def prove_where_and_case_branches(pool: pgd.Pool) -> SqlCoverageReport:
 Write statements (`UPDATE`, `DELETE`, `INSERT ... ON CONFLICT`, `MERGE`) probe the exact pre-mutation snapshot inside the same 1-RTT pipeline:
 
 <!-- dorm:code sql_branch_coverage#prove_dml_upsert_and_read_pool -->
-```python title="examples/sql_branch_coverage.py · prove_dml_upsert_and_read_pool" hl_lines="52"
+```python title="examples/sql_branch_coverage.py · prove_dml_upsert_and_read_pool" hl_lines="53"
 async def prove_dml_upsert_and_read_pool(pool: pgd.Pool) -> SqlCoverageReport:
     # Probe UPDATE (0-row + matched), ON CONFLICT (inserted + conflicted), and ReadPool in 1 RTT.
     ro = pool.read_only()
@@ -182,7 +182,8 @@ async def prove_dml_upsert_and_read_pool(pool: pgd.Pool) -> SqlCoverageReport:
             ),
         ]
         await pool.all(
-            pgd.insert_many(Guest, upsert_batch)
+            pgd.insert(Guest)
+            .values(upsert_batch)
             .on_conflict_do_update(Guest.email, by_name=True)
             .returning(Guest.email)
         )
@@ -394,7 +395,7 @@ _cov_p2 AS (
 SELECT _cov_p2.b
 FROM _cov_p2;
 
--- ══ query 5 · examples/sql_branch_coverage.py:120 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 5 · examples/sql_branch_coverage.py:121 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

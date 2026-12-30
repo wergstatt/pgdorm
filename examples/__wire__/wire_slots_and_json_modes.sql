@@ -21,7 +21,7 @@ ORDER BY guest_review_id ASC
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
+SELECT coalesce(json_agg(json_build_object('title', _pgdorm_j.title, 'score', (_pgdorm_j.score)::text)), '[]'::json)
 FROM (
   SELECT title, score
   FROM desk.guest_review

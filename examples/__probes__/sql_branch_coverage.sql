@@ -129,7 +129,7 @@ _cov_p2 AS (
 SELECT _cov_p2.b
 FROM _cov_p2;
 
--- ══ query 5 · examples/sql_branch_coverage.py:120 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 5 · examples/sql_branch_coverage.py:121 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

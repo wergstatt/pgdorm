@@ -30,8 +30,8 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
     )
     async with pool.transaction() as tx:
         added_dorms = await tx.all(
-            pgd.insert_many(
-                Dormitory,
+            pgd.insert(Dormitory)
+            .values(
                 [
                     Dormitory(
                         code="OPO",
@@ -61,7 +61,8 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
                         opened_on=date(2025, 1, 1),
                     ),
                 ],
-            ).returning(Dormitory)
+            )
+            .returning(Dormitory)
         )
         mad_dorm = next(d for d in added_dorms if d.code == "MAD")
         await tx.execute(
@@ -77,8 +78,7 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
             )
         )
         await tx.execute(
-            pgd.insert_many(
-                Booking,
+            pgd.insert(Booking).values(
                 [
                     Booking(
                         dormitory_id=mad_dorm.dormitory_id,
@@ -120,7 +120,7 @@ Notice how `pgdorm` hoists the user's CTE (`dorm_stays`), wraps the outer query'
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="dorm_stays" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · dorm_stays"
--- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
+-- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) [cookbook.dorm_occupancy_health] ══
 -- coverage: 19/19 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -138,6 +138,7 @@ Notice how `pgdorm` hoists the user's CTE (`dorm_stays`), wraps the outer query'
 --   GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 --   HAVING count(room.room_id) >= $10
 --   ORDER BY dormitory.code ASC
+--   /* op:cookbook.dorm_occupancy_health */
 --
 -- branches (19 total):
 --   [ 1] [HIT  3x] where_predicate:true       — reference_code <> $1
@@ -324,10 +325,10 @@ WITH _cov_mgsrc_0 AS (
 ),
 _cov_p1 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (true AND t.email IS NOT NULL)) > 0, -- [ 1] HIT
-    count(*) FILTER (WHERE CASE WHEN (true AND t.email IS NOT NULL) THEN ((t.peanut_points) IS NOT NULL AND ((t.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 2] HIT
-    count(*) FILTER (WHERE CASE WHEN (true AND t.email IS NOT NULL) THEN ((s.peanut_points) IS NOT NULL AND ((s.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 3] HIT
-    count(*) FILTER (WHERE (true AND NOT (t.email IS NOT NULL))) > 0 -- [ 4] HIT
+    count(*) FILTER (WHERE (true AND t.guest_id IS NOT NULL)) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE CASE WHEN (true AND t.guest_id IS NOT NULL) THEN ((t.peanut_points) IS NOT NULL AND ((t.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 2] HIT
+    count(*) FILTER (WHERE CASE WHEN (true AND t.guest_id IS NOT NULL) THEN ((s.peanut_points) IS NOT NULL AND ((s.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 3] HIT
+    count(*) FILTER (WHERE (true AND NOT (t.guest_id IS NOT NULL))) > 0 -- [ 4] HIT
   ] AS b
   FROM _cov_mgsrc_0 AS s
   LEFT JOIN desk.guest AS t ON t.email = s.email
@@ -384,7 +385,7 @@ async def probe_migration_framework_internals(pool: pgd.Pool) -> None:
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
         f"applied={len(applied)} drift_in_sync={drift.in_sync}"
     )
-    # => pgdorm.migrate: queries=32 branches=137/164 (83.5%) applied=1 drift_in_sync=False
+    # => pgdorm.migrate: queries=35 branches=159/190 (83.7%) applied=1 drift_in_sync=False
 ```
 <!-- /dorm:code -->
 
@@ -394,7 +395,7 @@ To enforce closed-world FK boundaries across managed schemas in a single round t
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="pg_class AS src_cls" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · pg_class AS src_cls"
--- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 9/10 branches (90.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -479,7 +480,7 @@ Before acquiring a `RUNNING` migration slot, `acquire_running` pipelines a lease
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="dml_match:zero_rows" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · dml_match:zero_rows"
--- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:331 (_run) ══
+-- ══ query 30 · python/pgdorm/migrate/_exec/_ledger.py:318 (_run) ══
 -- coverage: 5/11 branches (45.5%) · 4 execs · timing: before_main
 --
 -- application SQL:
@@ -522,32 +523,32 @@ FROM _pgdm.migration_record;
 ```
 <!-- /dorm:probe -->
 
-### Spotlight C: Acknowledged unprobeable query (`volatile_function:currval`)
+### Spotlight C: Branchless volatile query (`currval()` in a 1-RTT pipeline)
 
-In the same 1-RTT pipeline, `_event_insert` chains `currval()` to the preceding `INSERT INTO _pgdm.migration_record`. Because `currval()` is volatile and session-dependent, `pgdorm` excludes it from the coverable denominator and requires an explicit `.allow_unprobeable(reason=...)` acknowledgement so `--pgdorm-sql-cov-fail-on-unprobeable` passes cleanly:
+In the same 1-RTT pipeline, `_event_insert` chains `currval()` to the preceding `INSERT INTO _pgdm.migration_record`. Because `currval()` appears only in a branchless `VALUES` list (no `WHERE`, `CASE`, `COALESCE`, or `ON CONFLICT` branch to re-evaluate), `pgdorm` recognizes the statement as branchless (`0/0` branches) without needing a shadow probe or an `.allow_unprobeable(...)` escape hatch:
 
-<!-- dorm:probe cookbook_probing_complex_and_migration_sql match="volatile_function:currval" -->
-```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · volatile_function:currval"
--- ══ query 29 · python/pgdorm/migrate/_exec/_ledger.py:352 (_acquire_fast_1rtt) ══
+<!-- dorm:probe cookbook_probing_complex_and_migration_sql match="currval(pg_get_serial_sequence" -->
+```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · currval(pg_get_serial_sequence"
+-- ══ query 32 · python/pgdorm/migrate/_exec/_ledger.py:339 (_acquire_fast_1rtt) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
 --   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 --   VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
 --
--- SKIP: unprobeable (volatile_function:currval, ack: uses currval() chained to preceding pipelined migration INSERT in 1 RTT) — excluded from coverable denominator
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
 ```
 <!-- /dorm:probe -->
 
 ### Scorecard: `pgdorm`'s own 100.0% SQL branch coverage CI gate
 
-Across `pgdorm`'s entire internal runtime and migration test battery, CI enforces `--fail-on-unprobeable`, `--fail-on-probe-error`, and a `100.0%` SQL AST branch coverage floor (`sql_branch_cov = 100.0` in `tools/archmap/budget.toml`). Every coverable SQL branch in `pgdorm` is hit, and the only three queries excluded from the coverable denominator carry explicit `.allow_unprobeable(reason=...)` acknowledgements:
+Across `pgdorm`'s entire internal runtime and migration test battery, CI enforces `--fail-on-unprobeable`, `--fail-on-probe-error`, and a `100.0%` SQL AST branch coverage floor (`sql_branch_cov = 100.0` in `tools/archmap/budget.toml`). Every coverable SQL branch in `pgdorm` is hit, and only one query across the entire codebase requires an explicit `.allow_unprobeable(reason=...)` acknowledgement (its independent `lease_ok` CTE is still probed, while the dependent `batch`/`updated` writable CTEs cannot be safely re-executed in a read-only probe):
 
 | Query | Status | Why it is explicitly acknowledged |
 | :--- | :--- | :--- |
-| `_ledger.py:acquire_running` (`_event_insert`) | `SKIP (ack)` · `volatile_function:currval` | Uses `currval()` chained to the preceding pipelined migration `INSERT` in 1 RTT. |
-| `_ledger_queries.py:ensure_pgdorm_schema` | `SKIP (ack)` · `pg_advisory_xact_lock` | Serializes `_pgdm` bootstrap across concurrent workers. |
-| `_doctor.py:_probe_pg18_and_catalog` | `SKIP (ack)` · `volatile_function:uuidv7` | Probes native PostgreSQL volatile `uuidv7()` generation. |
+| `_backfill.py:_run_single_batch` | `PARTIAL (ack)` · dependent writable CTE | Atomic lease-fenced backfill batch uses writable CTEs (`lease_ok` → `batch` → `updated`). |
 
 ---
 
@@ -557,7 +558,7 @@ Expand either block below to inspect every statement sent to PostgreSQL and ever
 
 <!-- dorm:wire cookbook_probing_complex_and_migration_sql -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 97 statements in 24 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 108 statements in 24 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -574,7 +575,8 @@ LEFT JOIN dorm_stays ON dormitory.dormitory_id = dorm_stays.dormitory_id
 WHERE dormitory.country = ANY($9)
 GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 HAVING count(room.room_id) >= $10
-ORDER BY dormitory.code ASC;
+ORDER BY dormitory.code ASC
+/* op:cookbook.dorm_occupancy_health */;
 -- → 1 row
 
 -- ── round trip 2 ──
@@ -621,7 +623,8 @@ LEFT JOIN dorm_stays ON dormitory.dormitory_id = dorm_stays.dormitory_id
 WHERE dormitory.country = ANY($9)
 GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 HAVING count(room.room_id) >= $10
-ORDER BY dormitory.code ASC;
+ORDER BY dormitory.code ASC
+/* op:cookbook.dorm_occupancy_health */;
 -- → 3 rows
 
 -- ── round trip 8 ──
@@ -638,7 +641,8 @@ LEFT JOIN dorm_stays ON dormitory.dormitory_id = dorm_stays.dormitory_id
 WHERE dormitory.country = ANY($9)
 GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 HAVING count(room.room_id) >= $10
-ORDER BY dormitory.code ASC;
+ORDER BY dormitory.code ASC
+/* op:cookbook.dorm_occupancy_health */;
 -- → 1 row
 
 -- ── round trip 9 · 6 statements pipelined ──
@@ -687,7 +691,7 @@ SET
   error_detail = $4
 WHERE target_schema = $5 AND migration_status_type_id = $6 AND lease_expires_at < now()
 RETURNING migration_record_id, backend_pid, backend_start;
-SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_status_type_id ASC, migration_record_id DESC;
@@ -707,7 +711,9 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 12 · 13 statements pipelined ──
+-- ── round trip 12 · 16 statements pipelined ──
+SELECT set_config($1, current_setting($2), $3), set_config($4, $5, $6);
+-- → 1 row
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
@@ -752,6 +758,15 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2);
 -- → 2 rows
+SELECT pg_trigger.tgrelid, pg_trigger.tgname, pg_trigger.tgenabled, pg_trigger.tgtype, pg_trigger.tgfoid, pg_proc.proname, proc_ns.nspname AS proc_schema, pg_proc.prosrc
+FROM pg_catalog.pg_trigger
+JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+JOIN pg_catalog.pg_namespace AS trg_ns ON trg_tbl.relnamespace = trg_ns.oid
+JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+JOIN pg_catalog.pg_namespace AS proc_ns ON pg_proc.pronamespace = proc_ns.oid
+WHERE trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2;
+SELECT set_config($1, current_setting($2), $3);
+-- → 1 row
 SELECT cast(species_type_id AS TEXT), code
 FROM core.species_type;
 -- → 4 rows
@@ -786,13 +801,13 @@ SET
   error_detail = $4
 WHERE target_schema = $5 AND migration_status_type_id = $6 AND lease_expires_at < now()
 RETURNING migration_record_id, backend_pid, backend_start;
-INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + $13, pg_backend_pid(), (
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + $14, pg_backend_pid(), (
   SELECT pg_stat_activity.backend_start
   FROM pg_catalog.pg_stat_activity
   WHERE pg_stat_activity.pid = pg_backend_pid()
-), $14, $15, $16)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail;
+), $15, $16, $17)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6);
@@ -807,18 +822,20 @@ SET
   locked_by = $2,
   lease_expires_at = $3,
   duration_ms = $4,
-  after_snapshot_hash = $5
-WHERE migration_record_id = $6 AND migration_status_type_id = $7
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail;
+  snapshot_verified = $5,
+  error_detail = $6,
+  after_snapshot_hash = $7
+WHERE migration_record_id = $8 AND migration_status_type_id = $9
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
 SELECT migration_record_id, cast($1 AS INTEGER), cast(NULL AS INTEGER), cast(NULL AS TEXT)
 FROM _pgdm.migration_record
-WHERE migration_record_id = $2 AND finished_at = now();
+WHERE migration_record_id = $2 AND finished_at IS NOT DISTINCT FROM now();
 -- → 1 affected
 COMMIT;
 
--- … 57 more statements in examples/__wire__/cookbook_probing_complex_and_migration_sql.sql
+-- … 65 more statements in examples/__wire__/cookbook_probing_complex_and_migration_sql.sql
 ```
 
 </details>
@@ -826,10 +843,10 @@ COMMIT;
 
 <!-- dorm:probes cookbook_probing_complex_and_migration_sql -->
 <details class="wire" markdown="1">
-<summary>🔬 Compiled SQL coverage probes: 162/189 branches (85.7%) across 38 queries (captured live on PostgreSQL)</summary>
+<summary>🔬 Compiled SQL coverage probes: 184/215 branches (85.6%) across 41 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
+-- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) [cookbook.dorm_occupancy_health] ══
 -- coverage: 19/19 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -847,6 +864,7 @@ COMMIT;
 --   GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 --   HAVING count(room.room_id) >= $10
 --   ORDER BY dormitory.code ASC
+--   /* op:cookbook.dorm_occupancy_health */
 --
 -- branches (19 total):
 --   [ 1] [HIT  3x] where_predicate:true       — reference_code <> $1
@@ -967,7 +985,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 4 · examples/cookbook_probing_complex_and_migration_sql.py:139 (probe_cte_aggregates_and_having) ══
+-- ══ query 4 · examples/cookbook_probing_complex_and_migration_sql.py:140 (probe_cte_aggregates_and_having) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -978,7 +996,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/cookbook_probing_complex_and_migration_sql.py:151 (probe_cte_aggregates_and_having) ══
+-- ══ query 5 · examples/cookbook_probing_complex_and_migration_sql.py:152 (probe_cte_aggregates_and_having) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -1019,10 +1037,10 @@ WITH _cov_mgsrc_0 AS (
 ),
 _cov_p1 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (true AND t.email IS NOT NULL)) > 0, -- [ 1] HIT
-    count(*) FILTER (WHERE CASE WHEN (true AND t.email IS NOT NULL) THEN ((t.peanut_points) IS NOT NULL AND ((t.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 2] HIT
-    count(*) FILTER (WHERE CASE WHEN (true AND t.email IS NOT NULL) THEN ((s.peanut_points) IS NOT NULL AND ((s.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 3] HIT
-    count(*) FILTER (WHERE (true AND NOT (t.email IS NOT NULL))) > 0 -- [ 4] HIT
+    count(*) FILTER (WHERE (true AND t.guest_id IS NOT NULL)) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE CASE WHEN (true AND t.guest_id IS NOT NULL) THEN ((t.peanut_points) IS NOT NULL AND ((t.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 2] HIT
+    count(*) FILTER (WHERE CASE WHEN (true AND t.guest_id IS NOT NULL) THEN ((s.peanut_points) IS NOT NULL AND ((s.peanut_points) = (greatest(t.peanut_points, s.peanut_points))) IS TRUE) ELSE false END) > 0, -- [ 3] HIT
+    count(*) FILTER (WHERE (true AND NOT (t.guest_id IS NOT NULL))) > 0 -- [ 4] HIT
   ] AS b
   FROM _cov_mgsrc_0 AS s
   LEFT JOIN desk.guest AS t ON t.email = s.email
@@ -1030,7 +1048,17 @@ _cov_p1 AS (
 SELECT _cov_p1.b
 FROM _cov_p1;
 
--- ══ query 7 · python/pgdorm/migrate/_catalog/_canon.py:637 (_try_fast_1rtt_canon) ══
+-- ══ query 7 · python/pgdorm/migrate/_catalog/_canon.py:481 (_try_fast_1rtt_canon) ══
+-- coverage: 0/0 branches (100.0%) · 4 execs
+--
+-- application SQL:
+--   SELECT set_config($1, current_setting($2), $3)
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 8 · python/pgdorm/migrate/_catalog/_canon.py:481 (_try_fast_1rtt_canon) ══
 -- coverage: 10/10 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -1086,7 +1114,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 8 · python/pgdorm/migrate/_catalog/_canon.py:637 (_try_fast_1rtt_canon) ══
+-- ══ query 9 · python/pgdorm/migrate/_catalog/_canon.py:481 (_try_fast_1rtt_canon) ══
 -- coverage: 7/8 branches (87.5%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -1129,7 +1157,7 @@ _cov_p1 AS (
 SELECT _cov_p0.b || _cov_p1.b
 FROM _cov_p0, _cov_p1;
 
--- ══ query 9 · python/pgdorm/migrate/_catalog/_canon.py:637 (_try_fast_1rtt_canon) ══
+-- ══ query 10 · python/pgdorm/migrate/_catalog/_canon.py:481 (_try_fast_1rtt_canon) ══
 -- coverage: 10/10 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -1176,7 +1204,17 @@ _cov_p1 AS (
 SELECT _cov_p0.b || _cov_p1.b
 FROM _cov_p0, _cov_p1;
 
--- ══ query 10 · python/pgdorm/migrate/_catalog/_canon.py:637 (_try_fast_1rtt_canon) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_canon.py:481 (_try_fast_1rtt_canon) ══
+-- coverage: 0/0 branches (100.0%) · 4 execs
+--
+-- application SQL:
+--   SELECT set_config($1, current_setting($2), $3), set_config($4, $5, $6)
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_canon.py:481 (_try_fast_1rtt_canon) ══
 -- coverage: 7/8 branches (87.5%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -1219,7 +1257,7 @@ _cov_p1 AS (
 SELECT _cov_p0.b || _cov_p1.b
 FROM _cov_p0, _cov_p1;
 
--- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:278 (_fetch_pass1) ══
+-- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:286 (_fetch_pass1) ══
 -- coverage: 0/0 branches (100.0%) · 3 execs
 --
 -- application SQL:
@@ -1231,7 +1269,7 @@ FROM _cov_p0, _cov_p1;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:278 (_fetch_pass1) ══
+-- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:286 (_fetch_pass1) ══
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1274,7 +1312,7 @@ _cov_p1 AS (
 SELECT _cov_p0.b || _cov_p1.b
 FROM _cov_p0, _cov_p1;
 
--- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:278 (_fetch_pass1) ══
+-- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:286 (_fetch_pass1) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1293,7 +1331,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_namespace;
 
--- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 9/10 branches (90.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -1370,7 +1408,7 @@ _cov_p4 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4;
 
--- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1381,7 +1419,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 5/6 branches (83.3%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1408,7 +1446,92 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_description;
 
--- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
+-- coverage: 12/14 branches (85.7%) · 3 execs · timing: read_only
+--
+-- application SQL:
+--   SELECT pg_trigger.tgrelid, pg_trigger.tgname, pg_trigger.tgenabled, pg_trigger.tgtype, pg_trigger.tgfoid, pg_proc.proname, proc_ns.nspname AS proc_schema, pg_proc.prosrc
+--   FROM pg_catalog.pg_trigger
+--   JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+--   JOIN pg_catalog.pg_namespace AS trg_ns ON trg_tbl.relnamespace = trg_ns.oid
+--   JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+--   JOIN pg_catalog.pg_namespace AS proc_ns ON pg_proc.pronamespace = proc_ns.oid
+--   WHERE trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2
+--
+-- branches (14 total):
+--   [ 1] [HIT  3x] join_predicate:true       — pg_trigger.tgrelid = trg_tbl.oid
+--   [ 2] [HIT  3x] join_predicate:false      — pg_trigger.tgrelid = trg_tbl.oid
+--   [ 3] [HIT  3x] join_predicate:true       — trg_tbl.relnamespace = trg_ns.oid
+--   [ 4] [HIT  3x] join_predicate:false      — trg_tbl.relnamespace = trg_ns.oid
+--   [ 5] [HIT  3x] join_predicate:true       — pg_trigger.tgfoid = pg_proc.oid
+--   [ 6] [HIT  3x] join_predicate:false      — pg_trigger.tgfoid = pg_proc.oid
+--   [ 7] [HIT  3x] join_predicate:true       — pg_proc.pronamespace = proc_ns.oid
+--   [ 8] [HIT  3x] join_predicate:false      — pg_proc.pronamespace = proc_ns.oid
+--   [ 9] [MISS 0x] where_clause:kept         — trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2  (always filtered_out)
+--   [10] [HIT  3x] where_clause:filtered_out — trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2
+--   [11] [HIT  3x] where_predicate:true      — trg_ns.nspname = ANY($1)
+--   [12] [HIT  3x] where_predicate:false     — trg_ns.nspname = ANY($1)
+--   [13] [MISS 0x] where_predicate:true      — pg_trigger.tgisinternal = $1                               (always false)
+--   [14] [HIT  3x] where_predicate:false     — pg_trigger.tgisinternal = $1
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+WITH _cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_trigger.tgrelid = trg_tbl.oid) IS TRUE) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE (pg_trigger.tgrelid = trg_tbl.oid) IS FALSE) > 0 -- [ 2] HIT
+  ] AS b
+  FROM pg_catalog.pg_trigger
+  CROSS JOIN pg_catalog.pg_class AS trg_tbl
+),
+_cov_p1 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (trg_tbl.relnamespace = trg_ns.oid) IS TRUE) > 0, -- [ 3] HIT
+    count(*) FILTER (WHERE (trg_tbl.relnamespace = trg_ns.oid) IS FALSE) > 0 -- [ 4] HIT
+  ] AS b
+  FROM pg_catalog.pg_trigger
+  JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+  CROSS JOIN pg_catalog.pg_namespace AS trg_ns
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_trigger.tgfoid = pg_proc.oid) IS TRUE) > 0, -- [ 5] HIT
+    count(*) FILTER (WHERE (pg_trigger.tgfoid = pg_proc.oid) IS FALSE) > 0 -- [ 6] HIT
+  ] AS b
+  FROM pg_catalog.pg_trigger
+  JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+  JOIN pg_catalog.pg_namespace AS trg_ns ON trg_tbl.relnamespace = trg_ns.oid
+  CROSS JOIN pg_catalog.pg_proc
+),
+_cov_p3 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_proc.pronamespace = proc_ns.oid) IS TRUE) > 0, -- [ 7] HIT
+    count(*) FILTER (WHERE (pg_proc.pronamespace = proc_ns.oid) IS FALSE) > 0 -- [ 8] HIT
+  ] AS b
+  FROM pg_catalog.pg_trigger
+  JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+  JOIN pg_catalog.pg_namespace AS trg_ns ON trg_tbl.relnamespace = trg_ns.oid
+  JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+  CROSS JOIN pg_catalog.pg_namespace AS proc_ns
+),
+_cov_p4 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2) IS TRUE) > 0, -- [ 9] MISS
+    count(*) FILTER (WHERE (trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2) IS NOT TRUE) > 0, -- [10] HIT
+    count(*) FILTER (WHERE (trg_ns.nspname = ANY($3)) IS TRUE) > 0, -- [11] HIT
+    count(*) FILTER (WHERE (trg_ns.nspname = ANY($3)) IS FALSE) > 0, -- [12] HIT
+    count(*) FILTER (WHERE CASE WHEN (trg_ns.nspname = ANY($4)) IS NOT FALSE THEN (pg_trigger.tgisinternal = $5) IS TRUE ELSE false END) > 0, -- [13] MISS
+    count(*) FILTER (WHERE CASE WHEN (trg_ns.nspname = ANY($4)) IS NOT FALSE THEN (pg_trigger.tgisinternal = $5) IS FALSE ELSE false END) > 0 -- [14] HIT
+  ] AS b
+  FROM pg_catalog.pg_trigger
+  JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+  JOIN pg_catalog.pg_namespace AS trg_ns ON trg_tbl.relnamespace = trg_ns.oid
+  JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+  JOIN pg_catalog.pg_namespace AS proc_ns ON pg_proc.pronamespace = proc_ns.oid
+)
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4;
+
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1419,7 +1542,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1430,7 +1553,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 28/32 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1615,7 +1738,7 @@ _cov_p10 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b || _cov_p7.b || _cov_p8.b || _cov_p9.b || _cov_p10.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6, _cov_p7, _cov_p8, _cov_p9, _cov_p10;
 
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 23 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 0/6 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1663,7 +1786,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 24 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1674,7 +1797,7 @@ FROM _cov_p0, _cov_p1, _cov_p2;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 25 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1736,7 +1859,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 23 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 26 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1755,7 +1878,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_policies;
 
--- ══ query 24 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 27 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 18/19 branches (94.7%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1867,7 +1990,7 @@ _cov_p6 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6;
 
--- ══ query 25 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 28 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1878,7 +2001,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 26 · python/pgdorm/migrate/_catalog/_from_pg.py:448 (_fetch_pass2) ══
+-- ══ query 29 · python/pgdorm/migrate/_catalog/_from_pg.py:484 (_fetch_pass2) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1926,7 +2049,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:331 (_run) ══
+-- ══ query 30 · python/pgdorm/migrate/_exec/_ledger.py:318 (_run) ══
 -- coverage: 5/11 branches (45.5%) · 4 execs · timing: before_main
 --
 -- application SQL:
@@ -1967,11 +2090,11 @@ SELECT ARRAY[
 ]
 FROM _pgdm.migration_record;
 
--- ══ query 28 · python/pgdorm/migrate/_exec/_ledger.py:331 (_run) ══
+-- ══ query 31 · python/pgdorm/migrate/_exec/_ledger.py:318 (_run) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
---   SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+--   SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 --   FROM _pgdm.migration_record
 --   WHERE target_schema = $1
 --   ORDER BY migration_status_type_id ASC, migration_record_id DESC
@@ -1987,32 +2110,62 @@ SELECT ARRAY[
 ]
 FROM _pgdm.migration_record;
 
--- ══ query 29 · python/pgdorm/migrate/_exec/_ledger.py:352 (_acquire_fast_1rtt) ══
+-- ══ query 32 · python/pgdorm/migrate/_exec/_ledger.py:339 (_acquire_fast_1rtt) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
 --   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 --   VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
 --
--- SKIP: unprobeable (volatile_function:currval, ack: uses currval() chained to preceding pipelined migration INSERT in 1 RTT) — excluded from coverable denominator
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 30 · python/pgdorm/migrate/_exec/_ledger.py:352 (_acquire_fast_1rtt) ══
+-- ══ query 33 · python/pgdorm/migrate/_exec/_ledger.py:339 (_acquire_fast_1rtt) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
---   INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
---   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + $13, pg_backend_pid(), (
+--   INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
+--   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + $14, pg_backend_pid(), (
 --     SELECT pg_stat_activity.backend_start
 --     FROM pg_catalog.pg_stat_activity
 --     WHERE pg_stat_activity.pid = pg_backend_pid()
---   ), $14, $15, $16)
---   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+--   ), $15, $16, $17)
+--   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 --
 -- branches: none (branchless query)
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 31 · python/pgdorm/migrate/_exec/_ledger.py:483 (complete_migration) ══
+-- ══ query 34 · python/pgdorm/migrate/_exec/_ledger.py:476 (complete_migration) ══
+-- coverage: 5/6 branches (83.3%) · 1 exec · timing: before_main
+--
+-- application SQL:
+--   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
+--   SELECT migration_record_id, cast($1 AS INTEGER), cast($2 AS INTEGER), cast(NULL AS TEXT)
+--   FROM _pgdm.migration_record
+--   WHERE migration_record_id = $3 AND finished_at IS NOT DISTINCT FROM now()
+--
+-- branches (6 total):
+--   [ 1] [HIT  1x] where_clause:kept         — migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()
+--   [ 2] [HIT  1x] where_clause:filtered_out — migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()
+--   [ 3] [HIT  1x] where_predicate:true      — migration_record_id = $1
+--   [ 4] [HIT  1x] where_predicate:false     — migration_record_id = $1
+--   [ 5] [HIT  1x] where_predicate:true      — finished_at IS NOT DISTINCT FROM now()
+--   [ 6] [MISS 0x] where_predicate:false     — finished_at IS NOT DISTINCT FROM now()                               (always true)
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()) IS NOT TRUE) > 0, -- [ 2] HIT
+  count(*) FILTER (WHERE (migration_record_id = $2) IS TRUE) > 0, -- [ 3] HIT
+  count(*) FILTER (WHERE (migration_record_id = $2) IS FALSE) > 0, -- [ 4] HIT
+  count(*) FILTER (WHERE CASE WHEN (migration_record_id = $3) IS NOT FALSE THEN (finished_at IS NOT DISTINCT FROM now()) IS TRUE ELSE false END) > 0, -- [ 5] HIT
+  count(*) FILTER (WHERE CASE WHEN (migration_record_id = $3) IS NOT FALSE THEN (finished_at IS NOT DISTINCT FROM now()) IS FALSE ELSE false END) > 0 -- [ 6] MISS
+]
+FROM _pgdm.migration_record;
+
+-- ══ query 35 · python/pgdorm/migrate/_exec/_ledger.py:476 (complete_migration) ══
 -- coverage: 6/8 branches (75.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -2023,9 +2176,11 @@ FROM _pgdm.migration_record;
 --     locked_by = $2,
 --     lease_expires_at = $3,
 --     duration_ms = $4,
---     after_snapshot_hash = $5
---   WHERE migration_record_id = $6 AND migration_status_type_id = $7
---   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+--     snapshot_verified = $5,
+--     error_detail = $6,
+--     after_snapshot_hash = $7
+--   WHERE migration_record_id = $8 AND migration_status_type_id = $9
+--   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 --
 -- branches (8 total):
 --   [ 1] [HIT  2x] dml_match:non_zero_rows   — UPDATE migration_record
@@ -2048,37 +2203,39 @@ SELECT ARRAY[
 ]
 FROM _pgdm.migration_record;
 
--- ══ query 32 · python/pgdorm/migrate/_exec/_ledger.py:483 (complete_migration) ══
--- coverage: 0/0 branches (100.0%) · 1 exec
---
--- application SQL:
---   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
---   SELECT migration_record_id, cast($1 AS INTEGER), cast($2 AS INTEGER), cast(NULL AS TEXT)
---   FROM _pgdm.migration_record
---   WHERE migration_record_id = $3 AND finished_at = now()
---
--- branches: none (branchless query)
---
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
-
--- ══ query 33 · python/pgdorm/migrate/_exec/_ledger.py:483 (complete_migration) ══
--- coverage: 0/0 branches (100.0%) · 1 exec
+-- ══ query 36 · python/pgdorm/migrate/_exec/_ledger.py:476 (complete_migration) ══
+-- coverage: 5/6 branches (83.3%) · 1 exec · timing: before_main
 --
 -- application SQL:
 --   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
 --   SELECT migration_record_id, cast($1 AS INTEGER), cast(NULL AS INTEGER), cast(NULL AS TEXT)
 --   FROM _pgdm.migration_record
---   WHERE migration_record_id = $2 AND finished_at = now()
+--   WHERE migration_record_id = $2 AND finished_at IS NOT DISTINCT FROM now()
 --
--- branches: none (branchless query)
+-- branches (6 total):
+--   [ 1] [HIT  1x] where_clause:kept         — migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()
+--   [ 2] [HIT  1x] where_clause:filtered_out — migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()
+--   [ 3] [HIT  1x] where_predicate:true      — migration_record_id = $1
+--   [ 4] [HIT  1x] where_predicate:false     — migration_record_id = $1
+--   [ 5] [HIT  1x] where_predicate:true      — finished_at IS NOT DISTINCT FROM now()
+--   [ 6] [MISS 0x] where_predicate:false     — finished_at IS NOT DISTINCT FROM now()                               (always true)
 --
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (migration_record_id = $1 AND finished_at IS NOT DISTINCT FROM now()) IS NOT TRUE) > 0, -- [ 2] HIT
+  count(*) FILTER (WHERE (migration_record_id = $2) IS TRUE) > 0, -- [ 3] HIT
+  count(*) FILTER (WHERE (migration_record_id = $2) IS FALSE) > 0, -- [ 4] HIT
+  count(*) FILTER (WHERE CASE WHEN (migration_record_id = $3) IS NOT FALSE THEN (finished_at IS NOT DISTINCT FROM now()) IS TRUE ELSE false END) > 0, -- [ 5] HIT
+  count(*) FILTER (WHERE CASE WHEN (migration_record_id = $3) IS NOT FALSE THEN (finished_at IS NOT DISTINCT FROM now()) IS FALSE ELSE false END) > 0 -- [ 6] MISS
+]
+FROM _pgdm.migration_record;
 
--- ══ query 34 · python/pgdorm/migrate/_exec/_ledger_queries.py:115 (latest_applied) ══
+-- ══ query 37 · python/pgdorm/migrate/_exec/_ledger_queries.py:115 (latest_applied) ══
 -- coverage: 5/6 branches (83.3%) · 1 exec · timing: read_only
 --
 -- application SQL:
---   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+--   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 --   FROM _pgdm.migration_record
 --   WHERE target_schema = $1 AND migration_status_type_id = $2
 --   ORDER BY migration_record_id DESC
@@ -2103,15 +2260,17 @@ SELECT ARRAY[
 ]
 FROM _pgdm.migration_record;
 
--- ══ query 35 · python/pgdorm/migrate/_exec/_tx_batch.py:192 (_exec_pipelined_attempt) ══
+-- ══ query 38 · python/pgdorm/migrate/_exec/_tx_batch.py:186 (_exec_pipelined_attempt) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
 --   SELECT set_config($1, $2, $3), set_config($4, $5, $6), set_config($7, $8, $9), pg_advisory_xact_lock(hashtext($10)), pg_advisory_xact_lock(hashtext($11)), pg_advisory_xact_lock(hashtext($12))
 --
--- SKIP: unprobeable (volatile_function:set_config, ack: migration lock/statement timeouts, application_name, and advisory locks) — excluded from coverable denominator
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 36 · python/pgdorm/migrate/_exec/_tx_batch.py:192 (_exec_pipelined_attempt) ══
+-- ══ query 39 · python/pgdorm/migrate/_exec/_tx_batch.py:186 (_exec_pipelined_attempt) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -2122,7 +2281,7 @@ FROM _pgdm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 37 · python/pgdorm/migrate/_exec/_tx_batch.py:192 (_exec_pipelined_attempt) ══
+-- ══ query 40 · python/pgdorm/migrate/_exec/_tx_batch.py:186 (_exec_pipelined_attempt) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -2133,11 +2292,11 @@ FROM _pgdm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 38 · python/pgdorm/migrate/_exec/_upgrade.py:240 (_fetch_history_and_live_fks) ══
+-- ══ query 41 · python/pgdorm/migrate/_exec/_upgrade.py:253 (_fetch_history_and_live_fks) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
---   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+--   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 --   FROM _pgdm.migration_record
 --   WHERE target_schema = $1
 --   ORDER BY migration_record_id ASC

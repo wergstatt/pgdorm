@@ -17,13 +17,13 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SQLModel | **6.6M** (2.2M + 4.4M) | 4 | 0.22 ms | 3.30 ms |
-| SQLAlchemy 2 | **8.3M** (2.1M + 6.3M) | 4 | 0.24 ms | 4.05 ms |
-| **pgdorm** | **9.2M** (4.9M + 4.4M) | 2 | 0.32 ms | 2.66 ms |
-| Django ORM | **15.2M** (7.1M + 8.1M) | 9 | 0.19 ms | 5.84 ms |
-| SQLDataclass | **62.5M** (1.7M + 60.9M) | 4 | 0.22 ms | 3.61 ms |
-| Oxyde | **65.8M** (5.4M + 60.4M) | 12 | 0.28 ms | 6.72 ms |
-| Iceaxe | **138.0M** (4.9M + 133.0M) | 9 | 0.24 ms | 6.80 ms |
+| SQLDataclass | **6.6M** (1.6M + 5.0M) | 4 | 0.21 ms | 2.81 ms |
+| SQLAlchemy 2 | **7.0M** (2.0M + 5.0M) | 4 | 0.21 ms | 3.48 ms |
+| SQLModel | **7.1M** (2.2M + 5.0M) | 4 | 0.22 ms | 3.65 ms |
+| **pgdorm** | **8.4M** (4.9M + 3.5M) | 2 | 0.68 ms | 3.60 ms |
+| Iceaxe | **11.9M** (4.8M + 7.1M) | 9 | 0.28 ms | 5.20 ms |
+| Oxyde | **13.6M** (5.3M + 8.3M) | 12 | 0.26 ms | 5.66 ms |
+| Django ORM | **15.5M** (7.0M + 8.4M) | 9 | 0.19 ms | 6.28 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -41,10 +41,10 @@ All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapte
 
 | Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| SQLAlchemy 2 | Tuned (ranked) | **4** | **8.3M** (2.1M + 6.3M) | 284.4 KiB | 4.05 ms | — | — |
-| SQLAlchemy 2 | Everyday ORM | 8 | **58.8M** (7.7M + 51.1M) | 326.8 KiB | 6.53 ms | 49 | [Docs](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html) |
-| Django ORM | Tuned (ranked) | **9** | **15.2M** (7.1M + 8.1M) | 30.8 KiB | 5.84 ms | — | — |
-| Django ORM | Everyday ORM | 9 | **15.8M** (7.3M + 8.5M) | 32.9 KiB | 6.31 ms | 35 | [Docs](https://docs.djangoproject.com/en/stable/topics/db/transactions/) |
+| SQLAlchemy 2 | Tuned (ranked) | **4** | **7.0M** (2.0M + 5.0M) | 284.4 KiB | 3.48 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 8 | **13.9M** (7.8M + 6.1M) | 326.8 KiB | 5.81 ms | 49 | [Docs](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html) |
+| Django ORM | Tuned (ranked) | **9** | **15.5M** (7.0M + 8.4M) | 30.5 KiB | 6.28 ms | — | — |
+| Django ORM | Everyday ORM | 9 | **15.6M** (7.3M + 8.3M) | 32.3 KiB | 6.06 ms | 35 | [Docs](https://docs.djangoproject.com/en/stable/topics/db/transactions/) |
 
 <details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
 <summary>SQLAlchemy 2 — Everyday ORM (49 LOC)</summary>

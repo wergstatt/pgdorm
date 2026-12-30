@@ -29,8 +29,8 @@ async def seed_occupancy_schedule(
         ("GAP-004", date(2026, 9, 14), date(2026, 9, 16), Decimal("240.00")),
     ]
     bookings = await pool.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 Booking(
                     dormitory_id=lisbon.dormitory_id,
@@ -40,11 +40,11 @@ async def seed_occupancy_schedule(
                 )
                 for i, (ref, start, end, _) in enumerate(stays)
             ],
-        ).returning(Booking)
+        )
+        .returning(Booking)
     )
     await pool.execute(
-        pgd.insert_many(
-            RoomAssignment,
+        pgd.insert(RoomAssignment).values(
             [
                 RoomAssignment(room_id=rooms[0].room_id, stay=b.stay, booking_id=b.booking_id)
                 for b in bookings
@@ -52,8 +52,7 @@ async def seed_occupancy_schedule(
         )
     )
     await pool.execute(
-        pgd.insert_many(
-            Charge,
+        pgd.insert(Charge).values(
             [
                 Charge(
                     booking_id=b.booking_id,

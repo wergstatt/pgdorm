@@ -163,10 +163,12 @@ def inspect_static_coverage() -> None:
     assert verifiable.is_probeable is True
     assert verifiable.probe_sql is not None
     unprobeable = inspect_coverage(
-        pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="volatile uuidv7 generation")
+        pgd.select(Guest)
+        .where(pgd.func("random") > 0.5)
+        .allow_unprobeable(reason="volatile random() sampling")
     )
     assert unprobeable.is_probeable is False
-    assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
+    assert unprobeable.unprobeable_ack_reason == "volatile random() sampling"
     discovered = discover_queries(sys.modules[__name__])
     assert GUEST_BY_EMAIL in discovered
     print(
@@ -174,7 +176,7 @@ def inspect_static_coverage() -> None:
         f"reason={unprobeable.unprobeable_reason} "
         f"ack={unprobeable.unprobeable_ack_reason!r}"
     )
-    # => inspect branches=2 reason=volatile_function:uuidv7 ack='volatile uuidv7 generation'
+    # => inspect branches=2 reason=volatile_function:random ack='volatile random() sampling'
 
 
 async def setup(pool: pgd.Pool) -> None:

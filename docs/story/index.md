@@ -3,7 +3,7 @@
 Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL program in [`examples/`](../../examples/README.md) built on one shared 4-schema Dormitory (`core`, `desk`, `ops`, `security`). Read the four acts straight through from Friday 23:45 to Launch Day — or jump into any topic directly from **Feature Guides** or the **Cookbook**.
 
 <!-- dorm:stats -->
-**49** runnable programs · **367** outputs verified on every test run · **2,922** SQL statements captured live from PostgreSQL
+**49** runnable programs · **367** outputs verified on every test run · **3,259** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-track="story" data-chapters="17"></div>
@@ -33,7 +33,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 | :---: | :--- | :--- | :--- |
 | 1 | [First Check-In](01_hello_dorm.md) | Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip. | `create_all()` `insert().returning()` `one_or_none()` |
 | 2 | [Partial Updates & Guardrails](02_patch_and_returning.md) | PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything. | `pgd.UNSET` `RETURNING OLD/NEW` `UnsafeDmlError` |
-| 3 | [The 01:00 Herd](03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip. | `insert(rows)` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
+| 3 | [The 01:00 Herd](03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
 | 4 | [A Mammoth at the Kiosk](04_column_types_and_ddl.md) | Enums the database can enforce, typed codecs, UUIDv7 public IDs and PostgreSQL virtual columns. | `TypeTable` `TypeDecorator` `public_id()` |
 
 ## [Act II — Relational Modeling, Concurrency & Queues](act2/index.md)

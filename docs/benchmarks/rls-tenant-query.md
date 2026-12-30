@@ -11,13 +11,13 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **4.5M** (2.3M + 2.1M) | 0.13 ms | 335 B / 1.8 KiB | 1.56 ms |
-| SQLModel | **5** | **10.4M** (6.1M + 4.3M) | 0.12 ms | 287 B / 1.7 KiB | 5.04 ms |
-| Iceaxe | **5** | **28.0M** (1.9M + 26.1M) | 0.10 ms | 239 B / 1.7 KiB | 3.24 ms |
-| SQLAlchemy 2 | **5** | **37.5M** (6.0M + 31.5M) | 0.11 ms | 287 B / 1.7 KiB | 4.36 ms |
-| SQLDataclass | **5** | **38.6M** (3.9M + 34.7M) | 0.11 ms | 287 B / 1.7 KiB | 3.91 ms |
-| Django ORM | **6** | **9.1M** (4.0M + 5.1M) | 0.12 ms | 858 B / 1.8 KiB | 3.94 ms |
-| Oxyde | **6** | **28.8M** (3.0M + 25.8M) | 0.12 ms | 229 B / 1.8 KiB | 4.18 ms |
+| **pgdorm** | **1** | **4.7M** (2.4M + 2.3M) | 0.10 ms | 335 B / 1.8 KiB | 1.56 ms |
+| Iceaxe | **5** | **5.8M** (1.8M + 4.0M) | 0.11 ms | 239 B / 1.7 KiB | 3.45 ms |
+| SQLDataclass | **5** | **7.6M** (3.8M + 3.8M) | 0.11 ms | 287 B / 1.7 KiB | 3.41 ms |
+| SQLAlchemy 2 | **5** | **10.0M** (6.0M + 4.1M) | 0.12 ms | 287 B / 1.7 KiB | 4.44 ms |
+| SQLModel | **5** | **10.2M** (6.1M + 4.1M) | 0.11 ms | 287 B / 1.7 KiB | 4.33 ms |
+| Oxyde | **6** | **6.9M** (2.9M + 4.1M) | 0.14 ms | 229 B / 1.8 KiB | 3.01 ms |
+| Django ORM | **6** | **9.2M** (4.0M + 5.2M) | 0.12 ms | 858 B / 1.8 KiB | 3.94 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

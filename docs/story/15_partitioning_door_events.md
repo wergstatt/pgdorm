@@ -42,7 +42,7 @@ Look at `DoorEvent` in [`examples/schema/__init__.py`](../../examples/schema/__i
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="80"
+```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="79"
 async def setup_partitions_and_events(
     pool: pgd.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
@@ -84,8 +84,7 @@ async def setup_partitions_and_events(
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
     await pool.execute(
-        pgd.insert_many(
-            DoorEvent,
+        pgd.insert(DoorEvent).values(
             [
                 DoorEvent(
                     scanned_at=datetime(2026, 5, 18, 21, 0, tzinfo=UTC),
@@ -209,7 +208,7 @@ Door scans are partitioned by time. The security desk splits its data differentl
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->
-```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="45 64"
+```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="44 62"
 async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
@@ -228,8 +227,7 @@ async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids:
         ],
     )
     await pool.execute(
-        pgd.insert_many(
-            SecurityAlert,
+        pgd.insert(SecurityAlert).values(
             [
                 SecurityAlert(
                     wing="east",
@@ -257,8 +255,7 @@ async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids:
     # => east wing alerts: [('Trunk stuck in the revolving door', 'Oskar')]
 
     await pool.execute(
-        pgd.insert_many(
-            KeycardIssue,
+        pgd.insert(KeycardIssue).values(
             [
                 KeycardIssue(
                     guest_id=guest_id,

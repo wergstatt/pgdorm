@@ -74,8 +74,7 @@ async def seed_european_regions(pool: pgd.Pool) -> dict[str, Region]:
         .returning(Region)
     )
     await pool.execute(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory).values(
             [
                 Dormitory(
                     region_id=lisbon.region_id,

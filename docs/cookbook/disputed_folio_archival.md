@@ -72,8 +72,7 @@ async def seed_disputed_folio(pool: pgd.Pool) -> tuple[Dormitory, Guest, Booking
         )
     )
     await pool.execute(
-        pgd.insert_many(
-            GuestReview,
+        pgd.insert(GuestReview).values(
             [
                 GuestReview(
                     guest_id=guest.guest_id,

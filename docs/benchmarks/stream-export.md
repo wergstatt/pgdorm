@@ -11,11 +11,11 @@ Stream **100,000 rows** from PostgreSQL in bounded memory, aggregating row count
 <!-- dorm:bench stream_export -->
 | ORM | Batch | 1st Batch | Instr (Client + PG) | Peak Py | Peak Py @ 1k | RTTs | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | 1,000 | 3.96 ms | **2.82B** (2.29B + 531.1M) | 784.5 KiB | 784.5 KiB | **1** | 162.2 ms |
-| SQLDataclass | 10,000 | 14.31 ms | **4.81B** (4.27B + 542.3M) | 11.05 MiB | 1.23 MiB | **24** | 322.6 ms |
-| Django ORM | 10,000 | 36.66 ms | **5.44B** (4.43B + 1.01B) | 7.23 MiB | 757.6 KiB | **16** | 352.8 ms |
-| SQLModel | 10,000 | 46.77 ms | **9.79B** (7.45B + 2.34B) | 34.15 MiB | 3.40 MiB | **24** | 721.3 ms |
-| SQLAlchemy 2 | 10,000 | 51.73 ms | **11.02B** (6.62B + 4.40B) | 38.62 MiB | 3.84 MiB | **24** | 650.3 ms |
+| **pgdorm** | 1,000 | 4.95 ms | **2.79B** (2.28B + 512.1M) | 784.5 KiB | 784.5 KiB | **1** | 153.5 ms |
+| SQLDataclass | 10,000 | 15.52 ms | **4.79B** (4.24B + 545.6M) | 11.06 MiB | 1.23 MiB | **24** | 317.6 ms |
+| Django ORM | 10,000 | 34.97 ms | **5.14B** (4.41B + 726.7M) | 7.23 MiB | 757.5 KiB | **16** | 327.4 ms |
+| SQLAlchemy 2 | 10,000 | 51.82 ms | **7.30B** (6.69B + 618.0M) | 38.56 MiB | 3.84 MiB | **24** | 638.7 ms |
+| SQLModel | 10,000 | 46.22 ms | **7.99B** (7.43B + 559.6M) | 34.13 MiB | 3.40 MiB | **24** | 684.8 ms |
 | Oxyde | — | — | *not available (no streaming cursor API)* | — | — | — | — |
 | Iceaxe | — | — | *not available (no streaming cursor API)* | — | — | — | — |
 <!-- /dorm:bench -->

@@ -11,13 +11,13 @@ Update **2,000 existing rows by primary key** (`label`, `rate`, `active` on `rat
 <!-- dorm:bench bulk_update -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLModel | **1** | **190.1M** (55.4M + 134.7M) | 513.1 KiB | 16.60 ms | 106.5 KiB / 28 B | 25.20 ms |
-| **pgdorm** | **1** | **193.0M** (60.7M + 132.3M) | 718.2 KiB | 10.80 ms | 106.5 KiB / 33 B | 18.59 ms |
-| SQLAlchemy 2 | **1** | **302.2M** (55.3M + 246.9M) | 512.0 KiB | 10.93 ms | 106.5 KiB / 28 B | 18.25 ms |
-| SQLDataclass | **1** | **317.5M** (55.4M + 262.1M) | 507.9 KiB | 12.40 ms | 106.5 KiB / 28 B | 19.92 ms |
-| Iceaxe | **3** | **2.25B** (614.8M + 1.63B) | 2.82 MiB | 28.88 ms | 207.9 KiB / 37.1 KiB | 85.96 ms |
-| Oxyde | **4** | **1.55B** (251.4M + 1.30B) | 4.58 MiB | 60.59 ms | 176.7 KiB / 74 B | 97.37 ms |
-| Django ORM | **6** | **5.97B** (4.74B + 1.24B) | 10.83 MiB | 33.63 ms | 520.6 KiB / 183 B | 430.0 ms |
+| SQLModel | **1** | **187.5M** (55.5M + 132.1M) | 513.1 KiB | 9.60 ms | 106.5 KiB / 28 B | 15.56 ms |
+| SQLAlchemy 2 | **1** | **187.6M** (55.2M + 132.4M) | 512.0 KiB | 9.77 ms | 106.5 KiB / 28 B | 16.14 ms |
+| **pgdorm** | **1** | **192.0M** (60.8M + 131.2M) | 718.5 KiB | 10.73 ms | 106.5 KiB / 33 B | 16.72 ms |
+| SQLDataclass | **1** | **194.5M** (55.0M + 139.4M) | 507.9 KiB | 10.26 ms | 106.5 KiB / 28 B | 15.75 ms |
+| Iceaxe | **3** | **902.6M** (618.5M + 284.0M) | 2.82 MiB | 25.39 ms | 207.9 KiB / 37.1 KiB | 83.10 ms |
+| Oxyde | **4** | **728.8M** (248.8M + 480.0M) | 4.58 MiB | 55.43 ms | 176.7 KiB / 74 B | 85.05 ms |
+| Django ORM | **6** | **5.20B** (4.72B + 479.6M) | 10.83 MiB | 32.68 ms | 520.6 KiB / 183 B | 404.6 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -32,10 +32,10 @@ All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapte
 
 | Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| SQLAlchemy 2 | Tuned (ranked) | **1** | **302.2M** (55.3M + 246.9M) | 512.0 KiB | 18.25 ms | — | — |
-| SQLAlchemy 2 | Everyday ORM | 3 | **745.4M** (158.0M + 587.5M) | 2.80 MiB | 50.66 ms | 14 | [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html#orm-bulk-update-by-primary-key) |
-| Django ORM | Tuned (ranked) | **6** | **5.97B** (4.74B + 1.24B) | 10.83 MiB | 430.0 ms | — | — |
-| Django ORM | Everyday ORM | 6 | **5.80B** (4.73B + 1.06B) | 10.83 MiB | 413.3 ms | 7 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-update) |
+| SQLAlchemy 2 | Tuned (ranked) | **1** | **187.6M** (55.2M + 132.4M) | 512.0 KiB | 16.14 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 3 | **428.4M** (157.1M + 271.3M) | 2.80 MiB | 50.18 ms | 14 | [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html#orm-bulk-update-by-primary-key) |
+| Django ORM | Tuned (ranked) | **6** | **5.20B** (4.72B + 479.6M) | 10.83 MiB | 404.6 ms | — | — |
+| Django ORM | Everyday ORM | 6 | **5.17B** (4.72B + 451.9M) | 10.82 MiB | 400.8 ms | 7 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-update) |
 
 <details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
 <summary>SQLAlchemy 2 — Everyday ORM (14 LOC)</summary>

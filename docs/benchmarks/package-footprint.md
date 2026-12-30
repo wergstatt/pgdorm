@@ -22,13 +22,13 @@ How fast does each ORM load in a fresh Python interpreter (relevant for CLI tool
 <!-- dorm:bench-footprint import -->
 | ORM | Cold Import Statement | Median ms | Min ms | Retired Instructions |
 | :--- | :--- | ---: | ---: | ---: |
-| Django ORM `6.1.4` | `import django, psycopg` | **94.0 ms** | 93.7 ms | 782.9M |
-| Oxyde `0.9.0` | `import oxyde` | **105.8 ms** | 103.5 ms | 842.7M |
-| Iceaxe `0.18.0` | `import iceaxe` | **134.1 ms** | 132.7 ms | 1.06B |
-| **pgdorm** `0.136.0` | `import pgdorm` | **153.0 ms** | 148.4 ms | 1.29B |
-| SQLAlchemy 2 `2.1.10` | `import sqlalchemy, sqlalchemy.orm, sqlalchemy.ext.asyncio, asyncpg` | **173.7 ms** | 173.1 ms | 1.37B |
-| SQLModel `0.0.50` | `import sqlmodel, asyncpg` | **226.0 ms** | 225.4 ms | 1.81B |
-| SQLDataclass `0.4.3` | `import sqldataclass, asyncpg` | **244.8 ms** | 238.0 ms | 1.95B |
+| Django ORM `6.1.4` | `import django, psycopg` | **91.6 ms** | 88.0 ms | 784.6M |
+| Oxyde `0.9.0` | `import oxyde` | **103.2 ms** | 101.6 ms | 844.2M |
+| Iceaxe `0.18.0` | `import iceaxe` | **127.2 ms** | 122.4 ms | 1.06B |
+| **pgdorm** `0.136.0` | `import pgdorm` | **151.0 ms** | 146.2 ms | 1.31B |
+| SQLAlchemy 2 `2.1.10` | `import sqlalchemy, sqlalchemy.orm, sqlalchemy.ext.asyncio, asyncpg` | **170.7 ms** | 160.2 ms | 1.38B |
+| SQLModel `0.0.50` | `import sqlmodel, asyncpg` | **214.8 ms** | 203.8 ms | 1.81B |
+| SQLDataclass `0.4.3` | `import sqldataclass, asyncpg` | **232.2 ms** | 223.8 ms | 1.95B |
 <!-- /dorm:bench-footprint -->
 
 ## Summary Comparison
@@ -40,7 +40,7 @@ How fast does each ORM load in a fresh Python interpreter (relevant for CLI tool
 | Iceaxe `0.18.0` | asyncpg | 0.52 MiB | 0.66 MiB | 4.27 MiB | **5.45 MiB** | 17.83 MiB | 12 |
 | SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.84 MiB | 9 |
 | SQLDataclass `0.4.3` | asyncpg | 0.06 MiB | 0.66 MiB | 5.21 MiB | **5.93 MiB** | 19.94 MiB | 9 |
-| **pgdorm** `0.136.0` | psycopg[binary] | 0.86 MiB | 4.15 MiB | 4.28 MiB | **9.30 MiB** | 26.92 MiB | 15 |
+| **pgdorm** `0.136.0` | psycopg[binary] | 0.91 MiB | 4.15 MiB | 4.28 MiB | **9.35 MiB** | 27.13 MiB | 15 |
 | Oxyde `0.9.0` | oxyde-core (sqlx) | 0.14 MiB | 5.43 MiB | 4.37 MiB | **9.94 MiB** | 27.75 MiB | 15 |
 | Django ORM `6.1.4` | psycopg[binary] | 8.05 MiB | 4.15 MiB | 0.08 MiB | **12.28 MiB** | 33.50 MiB | 5 |
 <!-- /dorm:bench-footprint -->
@@ -57,7 +57,7 @@ How fast does each ORM load in a fresh Python interpreter (relevant for CLI tool
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built pure-Python universal wheel (`uv build --wheel`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-29T23:57:22+00:00` · rev `tuoskrowvzoq/81c054154d7d`
+- **Snapshot:** `2026-12-30T03:13:21+00:00` · rev `vmvlnssrmkvn/5f08f274af17`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -123,11 +123,11 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
 | `deps` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
 
-### pgdorm `0.136.0` (psycopg[binary]) — 9.30 MiB wheel · 26.92 MiB unpacked · 15 packages
+### pgdorm `0.136.0` (psycopg[binary]) — 9.35 MiB wheel · 27.13 MiB unpacked · 15 packages
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.136.0` | 882.7 KiB | 3.22 MiB |
+| `orm` | `pgdorm` | `0.136.0` | 933.0 KiB | 3.43 MiB |
 | `driver` | `psycopg-binary` | `3.3.10` | 3.93 MiB | 9.76 MiB |
 | `driver` | `psycopg` | `3.3.10` | 222.9 KiB | 779.6 KiB |
 | `deps` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |

@@ -46,7 +46,7 @@ Look at `RoomAssignment` and `Rate` in [`examples/schema/__init__.py`](../../exa
 `pgd.TemporalUnique(cls.room_id, cls.stay)` compiles to PostgreSQL's native `UNIQUE (room_id, stay WITHOUT OVERLAPS)`, backed automatically by a GiST index while keeping `room_assignment_id` as a standard surrogate `BIGINT` primary key. `Rate` uses the exact same `pgd.TemporalUnique(...)` constraint on `(dormitory_id, room_category_type_id, valid_during)`.
 
 <!-- dorm:code temporal_bookings#guard_room_assignments -->
-```python title="examples/temporal_bookings.py · guard_room_assignments" hl_lines="53 68 80 95 102"
+```python title="examples/temporal_bookings.py · guard_room_assignments" hl_lines="54 69 81 96 103"
 async def guard_room_assignments(
     pool: pgd.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
@@ -57,8 +57,8 @@ async def guard_room_assignments(
     july_12_to_14 = pgd.types.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
 
     b1, b2, b3 = await pool.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,
@@ -79,7 +79,8 @@ async def guard_room_assignments(
                     reference_code="TMP-003",
                 ),
             ],
-        ).returning(Booking)
+        )
+        .returning(Booking)
     )
 
     # Adjacent stay starting on July 13 succeeds because [10, 13) and [13, 16) do not overlap.
@@ -164,7 +165,7 @@ async def guard_room_assignments(
 The same temporal engine guards pricing tables so a room category can never have two active prices on the same night:
 
 <!-- dorm:code temporal_bookings#guard_seasonal_rates -->
-```python title="examples/temporal_bookings.py · guard_seasonal_rates" hl_lines="27 43"
+```python title="examples/temporal_bookings.py · guard_seasonal_rates" hl_lines="26 42"
 async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
     # Publish adjacent Summer and Autumn rates without overlap under PG 18 TemporalUnique.
     summer = pgd.types.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
@@ -172,8 +173,7 @@ async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
     overlapping_august = pgd.types.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
 
     await pool.execute(
-        pgd.insert_many(
-            Rate,
+        pgd.insert(Rate).values(
             [
                 Rate(
                     dormitory_id=dorm.dormitory_id,

@@ -11,13 +11,13 @@
 <!-- dorm:bench contended_booking -->
 | ORM | 0 ms Throughput | 1 ms Throughput | 1 ms p50 / p95 | RTTs/op (Lock-held) | Client CPU/op | Measured Ping |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | 560 ops/s | **323 ops/s** | 46.98 / 80.96 ms | **2.00** (1) | 3.9M | 1.61 ms |
-| SQLModel | 648 ops/s | **208 ops/s** | 56.37 / 115.67 ms | **4.00** (3) | 1.9M | 1.78 ms |
-| SQLAlchemy 2 | 414 ops/s | **197 ops/s** | 60.49 / 96.82 ms | **4.00** (3) | 1.9M | 1.97 ms |
-| SQLDataclass | 199 ops/s | **92 ops/s** | 134.27 / 427.18 ms | **4.00** (3) | 2.0M | 2.31 ms |
-| Django ORM | 305 ops/s | **90 ops/s** | 44.35 / 283.80 ms | **6.04** (5) | 4.6M | 2.52 ms |
-| Iceaxe | 330 ops/s | **84 ops/s** | 143.46 / 433.06 ms | **7.00** (6) | 2.9M | 2.06 ms |
-| Oxyde | 185 ops/s | **73 ops/s** | 163.83 / 526.51 ms | **7.39** (6) | 3.5M | 2.13 ms |
+| **pgdorm** | 781 ops/s | **314 ops/s** | 39.19 / 109.61 ms | **2.00** (1) | 3.9M | 2.03 ms |
+| SQLModel | 724 ops/s | **157 ops/s** | 75.65 / 106.29 ms | **4.00** (3) | 1.9M | 2.12 ms |
+| SQLAlchemy 2 | 729 ops/s | **153 ops/s** | 75.77 / 112.35 ms | **4.00** (3) | 1.9M | 2.33 ms |
+| SQLDataclass | 729 ops/s | **149 ops/s** | 80.05 / 164.27 ms | **4.00** (3) | 1.9M | 2.11 ms |
+| Iceaxe | 471 ops/s | **80 ops/s** | 151.74 / 375.40 ms | **7.00** (6) | 2.9M | 2.21 ms |
+| Django ORM | 370 ops/s | **75 ops/s** | 49.72 / 2576.32 ms | **6.08** (5) | 4.6M | 1.78 ms |
+| Oxyde | 428 ops/s | **72 ops/s** | 160.19 / 240.57 ms | **7.41** (6) | 3.3M | 2.28 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -32,10 +32,10 @@ All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapte
 
 | Peer | Variant | 1 ms Throughput | p50 / p95 | RTTs/op | Everyday LOC | Official Docs |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- |
-| SQLAlchemy 2 | Tuned (ranked) | **197 ops/s** | 60.49 / 96.82 ms | 4.00 | — | — |
-| SQLAlchemy 2 | Everyday ORM | 101 ops/s | 156.65 / 200.29 ms | 6.00 | 32 | [Docs](https://docs.sqlalchemy.org/en/20/core/selectable.html#sqlalchemy.sql.expression.GenerativeSelect.with_for_update) |
-| Django ORM | Tuned (ranked) | **90 ops/s** | 44.35 / 283.80 ms | 6.04 | — | — |
-| Django ORM | Everyday ORM | 61 ops/s | 62.84 / 1460.91 ms | 8.06 | 21 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#select-for-update) |
+| SQLAlchemy 2 | Tuned (ranked) | **153 ops/s** | 75.77 / 112.35 ms | 4.00 | — | — |
+| SQLAlchemy 2 | Everyday ORM | 67 ops/s | 229.01 / 295.84 ms | 6.00 | 32 | [Docs](https://docs.sqlalchemy.org/en/20/core/selectable.html#sqlalchemy.sql.expression.GenerativeSelect.with_for_update) |
+| Django ORM | Tuned (ranked) | **75 ops/s** | 49.72 / 2576.32 ms | 6.08 | — | — |
+| Django ORM | Everyday ORM | 48 ops/s | 86.09 / 2700.78 ms | 8.12 | 21 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#select-for-update) |
 
 <details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
 <summary>SQLAlchemy 2 — Everyday ORM (32 LOC)</summary>

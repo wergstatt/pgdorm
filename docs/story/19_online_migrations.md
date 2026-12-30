@@ -166,7 +166,7 @@ async def evolve_schema_online(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 125 statements in 26 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 142 statements in 26 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 5 statements pipelined ──
@@ -190,12 +190,12 @@ SET
   error_detail = $4
 WHERE target_schema = $5 AND migration_status_type_id = $6 AND lease_expires_at < now()
 RETURNING migration_record_id, backend_pid, backend_start;
-SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_status_type_id ASC, migration_record_id DESC;
 
--- ── round trip 2 · 8 statements pipelined ──
+-- ── round trip 2 · 10 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE guest (
   guest_id BIGINT,
@@ -219,6 +219,8 @@ CREATE TEMP TABLE guest (
 ) ON COMMIT DROP;
 CREATE INDEX _pgd_cix_0_1
   ON pg_temp.guest USING gin ((lower(last_name)) gin_trgm_ops);
+SELECT set_config($1, current_setting($2), $3), set_config($4, $5, $6);
+-- → 1 row
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname, pg_attribute.attgenerated
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
@@ -239,6 +241,8 @@ JOIN pg_catalog.pg_class AS tbl_rel ON pg_index.indrelid = tbl_rel.oid
 JOIN pg_catalog.pg_class AS idx_rel ON pg_index.indexrelid = idx_rel.oid
 WHERE tbl_rel.relpersistence = $1 AND tbl_rel.relname = ANY($2);
 -- → 1 row
+SELECT set_config($1, current_setting($2), $3);
+-- → 1 row
 COMMIT;
 
 -- ── round trip 3 · 3 statements pipelined ──
@@ -251,13 +255,13 @@ SET
   error_detail = $4
 WHERE target_schema = $5 AND migration_status_type_id = $6 AND lease_expires_at < now()
 RETURNING migration_record_id, backend_pid, backend_start;
-INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + $13, pg_backend_pid(), (
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + $14, pg_backend_pid(), (
   SELECT pg_stat_activity.backend_start
   FROM pg_catalog.pg_stat_activity
   WHERE pg_stat_activity.pid = pg_backend_pid()
-), $14, $15, $16)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail;
+), $15, $16, $17)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6);
@@ -358,7 +362,9 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 6 · 7 statements pipelined ──
+-- ── round trip 6 · 10 statements pipelined ──
+SELECT set_config($1, current_setting($2), $3), set_config($4, $5, $6);
+-- → 1 row
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
@@ -403,8 +409,17 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2);
 -- → 2 rows
+SELECT pg_trigger.tgrelid, pg_trigger.tgname, pg_trigger.tgenabled, pg_trigger.tgtype, pg_trigger.tgfoid, pg_proc.proname, proc_ns.nspname AS proc_schema, pg_proc.prosrc
+FROM pg_catalog.pg_trigger
+JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+JOIN pg_catalog.pg_namespace AS trg_ns ON trg_tbl.relnamespace = trg_ns.oid
+JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+JOIN pg_catalog.pg_namespace AS proc_ns ON pg_proc.pronamespace = proc_ns.oid
+WHERE trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2;
+SELECT set_config($1, current_setting($2), $3);
+-- → 1 row
 
--- … 81 more statements in examples/__wire__/online_migrations.sql
+-- … 93 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

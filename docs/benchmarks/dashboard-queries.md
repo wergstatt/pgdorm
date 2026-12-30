@@ -13,13 +13,13 @@ For every async peer, we benchmark **both** sequential execution on 1 connection
 <!-- dorm:bench dashboard_queries -->
 | ORM | Strategy (Loaded) | 1-Client @ 1 ms | Loaded @ 1 ms | Loaded p50 / p95 | RTTs/op | Measured Ping |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | `pipeline` | 192 ops/s | **1,710 ops/s** | 23.00 / 26.66 ms | **1.00** | 1.74 ms |
-| SQLModel | `seq` | 207 ops/s | **519 ops/s** | 76.64 / 137.66 ms | **8.00** | 1.96 ms |
-| SQLAlchemy 2 | `seq` | 227 ops/s | **486 ops/s** | 78.09 / 165.09 ms | **8.00** | 1.95 ms |
-| SQLDataclass | `gather` | 78 ops/s | **378 ops/s** | 104.79 / 190.30 ms | **8.00** | 6.79 ms |
-| Django ORM | `threaded_seq` | 38 ops/s | **315 ops/s** | 119.04 / 199.96 ms | **8.03** | 1.53 ms |
-| Iceaxe | `seq` | 149 ops/s | **313 ops/s** | 88.75 / 275.20 ms | **9.00** | 1.74 ms |
-| Oxyde | `gather` | 209 ops/s | **292 ops/s** | 128.13 / 191.25 ms | **16.00** | 1.74 ms |
+| **pgdorm** | `pipeline` | 228 ops/s | **1,773 ops/s** | 22.46 / 24.22 ms | **1.00** | 1.65 ms |
+| SQLAlchemy 2 | `seq` | 274 ops/s | **607 ops/s** | 65.22 / 70.17 ms | **8.00** | 1.85 ms |
+| Iceaxe | `seq` | 196 ops/s | **579 ops/s** | 68.67 / 118.05 ms | **9.00** | 1.74 ms |
+| SQLModel | `seq` | 248 ops/s | **558 ops/s** | 70.24 / 129.49 ms | **8.00** | 1.78 ms |
+| SQLDataclass | `seq` | 246 ops/s | **556 ops/s** | 71.44 / 129.32 ms | **8.00** | 1.79 ms |
+| Oxyde | `seq` | 288 ops/s | **370 ops/s** | 108.03 / 112.04 ms | **16.00** | 1.69 ms |
+| Django ORM | `threaded_seq` | 28 ops/s | **363 ops/s** | 106.97 / 145.89 ms | **8.04** | 1.76 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

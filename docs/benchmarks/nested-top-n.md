@@ -11,13 +11,13 @@ Fetch **50 guests**, each with only their **latest 3 bookings** (out of 200 book
 <!-- dorm:bench nested_top_n -->
 | ORM | Instr (Client + PG) | Plan Rows Read | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLModel | **45.6M** (22.5M + 23.1M) | 950 | 673.1 KiB | **1** | 1.69 ms | 4.58 ms |
-| SQLDataclass | **47.4M** (22.6M + 24.8M) | 950 | 673.0 KiB | **1** | 1.73 ms | 5.12 ms |
-| **pgdorm** | **48.5M** (27.8M + 20.7M) | 950 | 335.6 KiB | **1** | 2.25 ms | 5.05 ms |
-| SQLAlchemy 2 | **80.2M** (22.5M + 57.7M) | 950 | 673.1 KiB | **1** | 1.83 ms | 5.00 ms |
-| Django ORM | **208.7M** (100.7M + 108.0M) | 10,000 | 1.22 MiB | **4** | 2.93 ms | 13.71 ms |
-| Iceaxe | **432.2M** (191.5M + 240.7M) | 10,050 | 9.93 MiB | **3** | 5.64 ms | 19.95 ms |
-| Oxyde | **1.08B** (315.0M + 766.5M) | n/a | 14.78 MiB | **6** | 11.21 ms | 35.74 ms |
+| SQLDataclass | **39.8M** (22.6M + 17.1M) | 950 | 673.0 KiB | **1** | 1.81 ms | 4.24 ms |
+| SQLModel | **40.1M** (22.4M + 17.7M) | 950 | 673.2 KiB | **1** | 1.52 ms | 4.06 ms |
+| SQLAlchemy 2 | **40.2M** (22.5M + 17.7M) | 950 | 673.1 KiB | **1** | 1.52 ms | 4.10 ms |
+| **pgdorm** | **48.3M** (27.7M + 20.6M) | 950 | 335.5 KiB | **1** | 2.00 ms | 4.85 ms |
+| Django ORM | **179.0M** (100.6M + 78.4M) | 10,000 | 1.22 MiB | **4** | 4.62 ms | 14.40 ms |
+| Iceaxe | **243.1M** (191.7M + 51.4M) | 10,050 | 9.74 MiB | **3** | 3.36 ms | 16.69 ms |
+| Oxyde | **422.4M** (310.1M + 112.4M) | n/a | 14.78 MiB | **6** | 9.27 ms | 29.30 ms |
 <!-- /dorm:bench -->
 
 ## Everyday ORM vs hand-tuned peer code
@@ -27,10 +27,10 @@ All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapte
 
 | Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| SQLAlchemy 2 | Tuned (ranked) | **1** | **80.2M** (22.5M + 57.7M) | 673.1 KiB | 5.00 ms | — | — |
-| SQLAlchemy 2 | Everyday ORM | 24 | **7.66B** (3.85B + 3.81B) | 110.55 MiB | 498.1 ms | 18 | [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html#select-in-loading) |
-| Django ORM | Tuned (ranked) | **4** | **208.7M** (100.7M + 108.0M) | 1.22 MiB | 13.71 ms | — | — |
-| Django ORM | Everyday ORM | 3 | **8.14B** (5.90B + 2.24B) | 73.20 MiB | 694.0 ms | 24 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#prefetch-related) |
+| SQLAlchemy 2 | Tuned (ranked) | **1** | **40.2M** (22.5M + 17.7M) | 673.1 KiB | 4.10 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 24 | **4.26B** (3.86B + 399.7M) | 110.51 MiB | 459.1 ms | 18 | [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html#select-in-loading) |
+| Django ORM | Tuned (ranked) | **4** | **179.0M** (100.6M + 78.4M) | 1.22 MiB | 14.40 ms | — | — |
+| Django ORM | Everyday ORM | 3 | **6.32B** (5.89B + 431.2M) | 73.20 MiB | 636.5 ms | 24 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#prefetch-related) |
 
 <details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
 <summary>SQLAlchemy 2 — Everyday ORM (18 LOC)</summary>

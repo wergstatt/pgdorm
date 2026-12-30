@@ -273,14 +273,13 @@ async def multi_table_dml_and_write_cte(pool: pgd.Pool) -> None:
 When two rows reference each other (or a self-referencing pair swaps pointers), declare `pgd.ForeignKey(..., defer=pgd.enums.DeferMode.DEFERRED)` so PostgreSQL validates the constraint at `COMMIT` rather than per statement:
 
 <!-- dorm:code fts_jsonpath_and_dml#deferrable_foreign_keys -->
-```python title="examples/fts_jsonpath_and_dml.py · deferrable_foreign_keys" hl_lines="21"
+```python title="examples/fts_jsonpath_and_dml.py · deferrable_foreign_keys" hl_lines="20"
 async def deferrable_foreign_keys(pool: pgd.Pool) -> None:
     # Self-referencing Region pair inserted in a single transaction: INITIALLY DEFERRED
     # validates the circular FK at COMMIT rather than per-statement.
     async with pool.transaction() as tx:
         await tx.execute(
-            pgd.insert_many(
-                Region,
+            pgd.insert(Region).values(
                 [
                     Region(region_id=100, code="ALPHA", name="Alpha Ring", parent_region_id=200),
                     Region(region_id=200, code="BETA", name="Beta Ring", parent_region_id=100),

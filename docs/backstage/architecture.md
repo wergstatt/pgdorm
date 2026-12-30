@@ -105,18 +105,18 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `errors` | 1 | `runtime`, `query`, `model` | 1 | 0.75 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.83 |
 | `migrate._cli` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `enums` | 1 | 0.86 |
-| `migrate._exec` | 16 | `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums` | 2 | 0.80 |
-| `migrate._plan` | 30 | `migrate._catalog`, `migrate.enums`, `query`, `query._internal`, `model`, `enums` | 3 | 0.67 |
-| `migrate._catalog` | 16 | `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.64 |
+| `migrate._exec` | 19 | `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums`, `_compat` | 2 | 0.82 |
+| `migrate._plan` | 31 | `migrate._catalog`, `migrate.enums`, `query`, `query._internal`, `model`, `enums` | 3 | 0.67 |
+| `migrate._catalog` | 18 | `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.64 |
 | `migrate.enums` | 1 | `enums` | 6 | 0.14 |
 | `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._primitives`, `query` | 6 | 0.40 |
 | `runtime._pool` | 8 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 1 | 0.88 |
 | `runtime._exec` | 23 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 2 | 0.78 |
 | `runtime._sql_cov` | 9 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums` | 1 | 0.83 |
-| `runtime._primitives` | 25 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
+| `runtime._primitives` | 26 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses` | 12 | 0.20 |
 | `query._internal` | 1 | `query._compile`, `query._clauses` | 7 | 0.22 |
-| `query._compile` | 42 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
+| `query._compile` | 44 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
 | `query._ast` | 18 | `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.67 |
 | `query._clauses` | 10 | `model`, `enums`, `_compat` | 4 | 0.43 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 15 | 0.21 |
@@ -125,11 +125,11 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model._fields` | 4 | `model._expr`, `enums`, `_compat` | 3 | 0.50 |
 | `model._expr` | 23 | `enums`, `_compat` | 4 | 0.33 |
 | `enums` | 1 | — | 18 | 0.00 |
-| `_compat` | 1 | — | 11 | 0.00 |
+| `_compat` | 1 | — | 12 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (139), `pgdorm.enums` (95), `pgdorm.query._internal` (49), `pgdorm.migrate._catalog` (48), `pgdorm.query._clauses` (48).
+**Most imported from other packages:** `pgdorm.model` (147), `pgdorm.enums` (96), `pgdorm.query._internal` (54), `pgdorm.migrate._catalog` (52), `pgdorm.query._clauses` (48).
 
-**Widest importers:** `pgdorm.migrate._plan` (25), `pgdorm.model._expr` (21), `pgdorm.query._compile` (19), `pgdorm.migrate._plan._diff` (18), `pgdorm.runtime._primitives` (18).
+**Widest importers:** `pgdorm.migrate._plan` (27), `pgdorm.model._expr` (21), `pgdorm.query._compile` (20), `pgdorm.runtime._primitives` (18), `pgdorm.migrate._plan._diff` (17).
 <!-- /dorm:arch -->
 
 ## Structural SQL AST branch coverage
@@ -180,9 +180,9 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 <!-- dorm:arch budget -->
 - **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 195, `pgdorm.__all__` ≤ 115, `pgdorm.migrate.__all__` ≤ 123.
+- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 193, `pgdorm.__all__` ≤ 115, `pgdorm.migrate.__all__` ≤ 127.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%.
-- **Package line caps (`[package_lines]`):** `migrate` ≤ 22,750, `query` ≤ 24,500, `runtime` ≤ 21,250, `model` ≤ 19,250, `testing` ≤ 5,750, `root` ≤ 1,500 (total cap 95,000 lines).
+- **Package line caps (`[package_lines]`):** `migrate` ≤ 25,250, `query` ≤ 26,500, `runtime` ≤ 22,250, `model` ≤ 19,500, `testing` ≤ 6,000, `root` ≤ 1,500 (total cap 101,000 lines).
 
 <details markdown="1">
 <summary>Grandfathered functions (parameter-count caps)</summary>

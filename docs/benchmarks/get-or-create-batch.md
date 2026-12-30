@@ -11,13 +11,13 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 <!-- dorm:bench get_or_create_batch -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLModel | **1** | **56.9M** (18.6M + 38.2M) | 435.0 KiB | 5.07 ms | 26.9 KiB / 16.1 KiB | 9.39 ms |
-| **pgdorm** | **1** | **69.9M** (16.0M + 54.0M) | 177.5 KiB | 4.43 ms | 25.9 KiB / 16.2 KiB | 6.85 ms |
-| SQLDataclass | **1** | **104.1M** (18.2M + 85.9M) | 429.8 KiB | 4.60 ms | 26.9 KiB / 16.1 KiB | 7.96 ms |
-| SQLAlchemy 2 | **1** | **108.3M** (18.5M + 89.8M) | 434.1 KiB | 4.71 ms | 26.9 KiB / 16.1 KiB | 8.16 ms |
-| Django ORM | **4** | **157.5M** (94.5M + 63.0M) | 395.7 KiB | 7.39 ms | 31.8 KiB / 14.8 KiB | 17.15 ms |
-| Iceaxe | **4** | **415.6M** (136.6M + 279.0M) | 622.6 KiB | 5.45 ms | 59.1 KiB / 26.4 KiB | 18.79 ms |
-| Oxyde | **5** | **142.5M** (23.3M + 119.2M) | 338.6 KiB | 4.46 ms | 30.6 KiB / 16.2 KiB | 10.03 ms |
+| **pgdorm** | **1** | **50.8M** (16.1M + 34.7M) | 178.0 KiB | 4.29 ms | 25.9 KiB / 16.2 KiB | 6.69 ms |
+| SQLDataclass | **1** | **54.6M** (18.1M + 36.4M) | 429.8 KiB | 4.28 ms | 26.9 KiB / 16.1 KiB | 7.13 ms |
+| SQLModel | **1** | **55.2M** (18.5M + 36.7M) | 435.0 KiB | 4.14 ms | 26.9 KiB / 16.1 KiB | 7.55 ms |
+| SQLAlchemy 2 | **1** | **55.9M** (18.4M + 37.4M) | 433.9 KiB | 4.21 ms | 26.9 KiB / 16.1 KiB | 7.52 ms |
+| Django ORM | **4** | **155.4M** (94.4M + 61.0M) | 395.6 KiB | 7.30 ms | 31.8 KiB / 14.8 KiB | 16.49 ms |
+| Iceaxe | **4** | **192.1M** (136.8M + 55.3M) | 617.5 KiB | 5.43 ms | 59.1 KiB / 26.4 KiB | 18.41 ms |
+| Oxyde | **5** | **73.8M** (23.3M + 50.6M) | 338.6 KiB | 4.19 ms | 30.6 KiB / 16.2 KiB | 9.84 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -32,10 +32,10 @@ All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapte
 
 | Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| SQLAlchemy 2 | Tuned (ranked) | **1** | **108.3M** (18.5M + 89.8M) | 434.1 KiB | 8.16 ms | — | — |
-| SQLAlchemy 2 | Everyday ORM | 4 | **602.5M** (347.5M + 255.0M) | 1.46 MiB | 34.96 ms | 22 | [Docs](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#insert-on-conflict-upsert) |
-| Django ORM | Tuned (ranked) | **4** | **157.5M** (94.5M + 63.0M) | 395.7 KiB | 17.15 ms | — | — |
-| Django ORM | Everyday ORM | 4 | **156.8M** (94.5M + 62.3M) | 351.9 KiB | 17.96 ms | 16 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-create) |
+| SQLAlchemy 2 | Tuned (ranked) | **1** | **55.9M** (18.4M + 37.4M) | 433.9 KiB | 7.52 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 4 | **397.4M** (351.8M + 45.5M) | 1.46 MiB | 34.37 ms | 22 | [Docs](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#insert-on-conflict-upsert) |
+| Django ORM | Tuned (ranked) | **4** | **155.4M** (94.4M + 61.0M) | 395.6 KiB | 16.49 ms | — | — |
+| Django ORM | Everyday ORM | 4 | **155.7M** (94.4M + 61.2M) | 351.9 KiB | 16.98 ms | 16 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-create) |
 
 <details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
 <summary>SQLAlchemy 2 — Everyday ORM (22 LOC)</summary>

@@ -496,7 +496,7 @@
 /cookbook/probing_complex_and_migration_sql/#3-turning-sql_coverage-onto-pgdormmigrate-itself
 /cookbook/probing_complex_and_migration_sql/#spotlight-a-20-branch-self-join-compound-and-or-catalog-check-cross_boundary_fk_query
 /cookbook/probing_complex_and_migration_sql/#spotlight-b-short-circuit-and-guarding-in-lease-reclaim-acquire_running
-/cookbook/probing_complex_and_migration_sql/#spotlight-c-acknowledged-unprobeable-query-volatile_functioncurrval
+/cookbook/probing_complex_and_migration_sql/#spotlight-c-branchless-volatile-query-currval-in-a-1-rtt-pipeline
 /cookbook/probing_complex_and_migration_sql/#scorecard-pgdorms-own-1000-sql-branch-coverage-ci-gate
 /cookbook/probing_complex_and_migration_sql/#4-full-live-wire-probe-transcripts
 /cookbook/fastapi_nested_endpoints/
@@ -684,7 +684,7 @@
 /benchmarks/package-footprint/#iceaxe-0180-asyncpg-545-mib-wheel-1783-mib-unpacked-12-packages
 /benchmarks/package-footprint/#sqlmodel-0050-asyncpg-590-mib-wheel-1984-mib-unpacked-9-packages
 /benchmarks/package-footprint/#sqldataclass-043-asyncpg-593-mib-wheel-1994-mib-unpacked-9-packages
-/benchmarks/package-footprint/#pgdorm-01360-psycopgbinary-930-mib-wheel-2692-mib-unpacked-15-packages
+/benchmarks/package-footprint/#pgdorm-01360-psycopgbinary-935-mib-wheel-2713-mib-unpacked-15-packages
 /benchmarks/package-footprint/#oxyde-090-oxyde-core-sqlx-994-mib-wheel-2775-mib-unpacked-15-packages
 /benchmarks/package-footprint/#django-orm-614-psycopgbinary-1228-mib-wheel-3350-mib-unpacked-5-packages
 /assimilation/
@@ -857,7 +857,6 @@
 /reference/queries-and-dml/#insert
 /reference/queries-and-dml/#insert_1
 /reference/queries-and-dml/#insertfromselect
-/reference/queries-and-dml/#insert_many
 /reference/queries-and-dml/#insertmany
 /reference/queries-and-dml/#update
 /reference/queries-and-dml/#update_many
@@ -1038,6 +1037,7 @@
 /reference/runtime-and-pool/#channel
 /reference/runtime-and-pool/#listener
 /reference/runtime-and-pool/#notification
+/reference/runtime-and-pool/#listengap
 /reference/runtime-and-pool/#explain-trace-telemetry-doctor
 /reference/runtime-and-pool/#explainplan
 /reference/runtime-and-pool/#plannode
@@ -1087,8 +1087,17 @@
 /reference/errors-and-linters/#infailedsqltransactionerror
 /reference/errors-and-linters/#wiretimeouterror
 /reference/errors-and-linters/#transactiontimeouterror
+/reference/errors-and-linters/#connectionlosterror
+/reference/errors-and-linters/#wiretransporterror
+/reference/errors-and-linters/#pooltimeouterror
 /reference/errors-and-linters/#outcomeunknownerror
 /reference/errors-and-linters/#oncommiterror
+/reference/errors-and-linters/#unknownenummembererror
+/reference/errors-and-linters/#deadlockdetectederror
+/reference/errors-and-linters/#serializationfailureerror
+/reference/errors-and-linters/#undefinedcolumnerror
+/reference/errors-and-linters/#undefinedtableerror
+/reference/errors-and-linters/#retrying-after-a-lost-connection
 /reference/migrations-runner/
 /reference/migrations-runner/#migrations-runner-ledger-exceptions
 /reference/migrations-runner/#execution-lifecycle
@@ -1103,6 +1112,7 @@
 /reference/migrations-runner/#migration_history
 /reference/migrations-runner/#migration_steps
 /reference/migrations-runner/#plan_migration
+/reference/migrations-runner/#plan_range_partition_cutover
 /reference/migrations-runner/#new_migration_version
 /reference/migrations-runner/#run_cli
 /reference/migrations-runner/#lockpolicy
@@ -1186,6 +1196,10 @@
 /reference/migrations-ops/#altercolumnexpression
 /reference/migrations-ops/#altercolumntype
 /reference/migrations-ops/#alterconstraintenforced
+/reference/migrations-ops/#alterconstraintdeferrable
+/reference/migrations-ops/#attachpartition
+/reference/migrations-ops/#dropidentity
+/reference/migrations-ops/#syncidentitysequence
 /reference/migrations-ops/#altertablestorageparams
 /reference/migrations-ops/#analyzetable
 /reference/migrations-ops/#createindex
@@ -1193,7 +1207,6 @@
 /reference/migrations-ops/#createcollation
 /reference/migrations-ops/#partitionspec
 /reference/migrations-ops/#createpartitions
-/reference/migrations-ops/#createappendonlytrigger
 /reference/migrations-ops/#createextension
 /reference/migrations-ops/#createschema
 /reference/migrations-ops/#createtable
@@ -1205,7 +1218,6 @@
 /reference/migrations-ops/#dropindex
 /reference/migrations-ops/#dropnotnull
 /reference/migrations-ops/#droppolicy
-/reference/migrations-ops/#dropappendonlytrigger
 /reference/migrations-ops/#dropschema
 /reference/migrations-ops/#droptable
 /reference/migrations-ops/#enablerls
@@ -1217,6 +1229,7 @@
 /reference/migrations-ops/#renamecolumn
 /reference/migrations-ops/#renametable
 /reference/migrations-ops/#runpython
+/reference/migrations-ops/#setappendonly
 /reference/migrations-ops/#setcolumndefault
 /reference/migrations-ops/#setcomment
 /reference/migrations-ops/#setnotnull

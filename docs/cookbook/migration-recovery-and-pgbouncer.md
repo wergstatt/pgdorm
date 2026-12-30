@@ -143,8 +143,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
     app = pgdm.MigrationApp(pgd.Registry(Region), migrations=(m_unique_idx,))
     await app.sync(pg_db, title="init_region")
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(code="R1", name="Savanna"),
                 Region(code="R2", name="Savanna"),

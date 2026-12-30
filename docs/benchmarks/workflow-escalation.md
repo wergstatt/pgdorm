@@ -20,13 +20,13 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 <!-- dorm:bench workflow_escalation -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **11.1M** (5.3M + 5.7M) | 6 | 0.26 ms | 5.10 ms |
-| SQLAlchemy 2 | **11.5M** (5.2M + 6.3M) | 8 | 0.17 ms | 5.15 ms |
-| SQLModel | **12.2M** (5.4M + 6.7M) | 8 | 0.23 ms | 5.86 ms |
-| Django ORM | **13.6M** (6.1M + 7.4M) | 9 | 0.15 ms | 5.75 ms |
-| Oxyde | **59.4M** (5.0M + 54.4M) | 11 | 0.17 ms | 5.62 ms |
-| SQLDataclass | **62.9M** (4.4M + 58.5M) | 8 | 0.23 ms | 6.54 ms |
-| Iceaxe | **186.0M** (4.3M + 181.6M) | 9 | 0.17 ms | 7.61 ms |
+| Iceaxe | **9.6M** (4.1M + 5.5M) | 9 | 0.17 ms | 4.51 ms |
+| SQLDataclass | **10.3M** (4.3M + 5.9M) | 8 | 0.17 ms | 4.42 ms |
+| **pgdorm** | **10.4M** (5.3M + 5.1M) | 6 | 0.15 ms | 3.43 ms |
+| SQLAlchemy 2 | **11.2M** (5.2M + 6.0M) | 8 | 0.18 ms | 5.34 ms |
+| SQLModel | **11.5M** (5.5M + 6.0M) | 8 | 0.17 ms | 5.19 ms |
+| Oxyde | **12.1M** (4.9M + 7.2M) | 11 | 0.19 ms | 4.87 ms |
+| Django ORM | **13.7M** (6.1M + 7.6M) | 9 | 0.13 ms | 5.63 ms |
 <!-- /dorm:bench -->
 
 > [!NOTE]

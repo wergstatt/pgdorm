@@ -339,7 +339,7 @@ Expand the live PostgreSQL capture from `examples/rbac_and_rls.py` to inspect ev
 
 <!-- dorm:wire rbac_and_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 55 statements in 10 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 60 statements in 10 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -426,13 +426,15 @@ SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, snapshot_verified, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3;
 
--- ── round trip 9 · 14 statements pipelined ──
+-- ── round trip 9 · 17 statements pipelined ──
+SELECT set_config($1, current_setting($2), $3), set_config($4, $5, $6);
+-- → 1 row
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
@@ -477,6 +479,15 @@ WHERE schemaname = ANY($1);
 SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2);
+SELECT pg_trigger.tgrelid, pg_trigger.tgname, pg_trigger.tgenabled, pg_trigger.tgtype, pg_trigger.tgfoid, pg_proc.proname, proc_ns.nspname AS proc_schema, pg_proc.prosrc
+FROM pg_catalog.pg_trigger
+JOIN pg_catalog.pg_class AS trg_tbl ON pg_trigger.tgrelid = trg_tbl.oid
+JOIN pg_catalog.pg_namespace AS trg_ns ON trg_tbl.relnamespace = trg_ns.oid
+JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+JOIN pg_catalog.pg_namespace AS proc_ns ON pg_proc.pronamespace = proc_ns.oid
+WHERE trg_ns.nspname = ANY($1) AND pg_trigger.tgisinternal = $2;
+SELECT set_config($1, current_setting($2), $3);
+-- → 1 row
 SELECT rolname
 FROM pg_catalog.pg_roles
 WHERE rolname = ANY($1)
@@ -515,7 +526,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1;
 -- → 11 rows
 
--- … 12 more statements in examples/__wire__/rbac_and_rls.sql
+-- … 14 more statements in examples/__wire__/rbac_and_rls.sql
 ```
 
 </details>

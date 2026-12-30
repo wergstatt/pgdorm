@@ -58,8 +58,8 @@ async def create_group_bookings(
     )
 
     bookings = await pool.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,
@@ -74,14 +74,14 @@ async def create_group_bookings(
                     reference_code="HERD-102",
                 ),
             ],
-        ).returning(Booking)
+        )
+        .returning(Booking)
     )
     b_jumbo, b_bram = bookings
 
     # Link table (`booking_guest`) tracks co-travellers with its own PK + UNIQUE(booking, guest).
     await pool.execute(
-        pgd.insert_many(
-            BookingGuest,
+        pgd.insert(BookingGuest).values(
             [
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=jumbo.guest_id),
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=calf.guest_id),
@@ -93,8 +93,7 @@ async def create_group_bookings(
 
     # Stored generated column `Charge.amount = quantity * unit_price` is computed by PostgreSQL.
     await pool.execute(
-        pgd.insert_many(
-            Charge,
+        pgd.insert(Charge).values(
             [
                 Charge(
                     booking_id=b_jumbo.booking_id,

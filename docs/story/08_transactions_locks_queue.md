@@ -112,7 +112,7 @@ async def claim_next_task(tx: pgd.Transaction, keeper: str) -> Task | None:
 Now pair it with `pool.listen(channel)` and transactional `tx.notify(...)`:
 
 <!-- dorm:code transactions_locks_queue#housekeeping_queue_and_notify -->
-```python title="examples/transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 58 60 62"
+```python title="examples/transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 59 61 63"
 async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> None:
     channel = pgd.Channel(f"dorm_tasks_{uuid.uuid4().hex[:8]}")
 
@@ -152,7 +152,7 @@ async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> No
             pass
 
         note = await listener.recv(timeout=2.0)
-        assert note is not None
+        assert note is not None and not isinstance(note, pgd.ListenGap)
         print(f"listener received committed alert: {note.payload}")
         # => listener received committed alert: queued:1,2
 
@@ -161,7 +161,8 @@ async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> No
     async with pool.listen(alert_channel) as typed_listener:
         await pool.notify(alert_channel, TaskAlert(room="101", urgent=True))
         alert = await typed_listener.recv(timeout=2.0)
-        assert alert is not None and alert.payload == TaskAlert(room="101", urgent=True)
+        assert alert is not None and not isinstance(alert, pgd.ListenGap)
+        assert alert.payload == TaskAlert(room="101", urgent=True)
 
     # Two keepers hold open transactions simultaneously: keeper B skips keeper A's locked row.
     async with pool.transaction() as tx_a, pool.transaction() as tx_b:

@@ -309,7 +309,7 @@ WHERE public_id = $1;
 -- → 1 row
 
 -- ── round trip 7 ──
-SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
+SELECT coalesce(json_agg(json_build_object('guest_id', _pgdorm_j.guest_id, 'public_id', _pgdorm_j.public_id, 'email', _pgdorm_j.email, 'first_name', _pgdorm_j.first_name, 'last_name', _pgdorm_j.last_name, 'full_name', _pgdorm_j.full_name, 'species_type_id', _pgdorm_j.species_type_id, 'phone', _pgdorm_j.phone, 'country', _pgdorm_j.country, 'birth_date', _pgdorm_j.birth_date, 'loyalty_tier_type_id', _pgdorm_j.loyalty_tier_type_id, 'peanut_points', _pgdorm_j.peanut_points, 'reinforced_floor', _pgdorm_j.reinforced_floor, 'extra_peanuts', _pgdorm_j.extra_peanuts, 'mud_bath_access', _pgdorm_j.mud_bath_access, 'pillow', _pgdorm_j.pillow, 'marketing_opt_in', _pgdorm_j.marketing_opt_in, 'created_at', CASE WHEN _pgdorm_j.created_at IS NULL THEN NULL WHEN NOT isfinite(_pgdorm_j.created_at) THEN (_pgdorm_j.created_at)::text WHEN date_trunc('second', _pgdorm_j.created_at) = _pgdorm_j.created_at THEN to_char(_pgdorm_j.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') ELSE to_char(_pgdorm_j.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)), '[]'::json)
 FROM (
   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
   FROM desk.guest

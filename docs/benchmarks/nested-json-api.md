@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 9 · The Endless Guest List](../story/09_keyset_pagination_plans.md)
 
-Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON API response (`[{"reference_code": …, "charges": […]}, …]`). `pgdorm` compiles declarative `Select.include().into()` directly into a decorrelated CTE JSON aggregation (`JsonMode.SERVER` default) via `pool.json()` in **<!-- dorm:benchval nested_json_api.pgdorm.rtts -->1<!-- /dorm:benchval --> RTT** with zero Python model hydration (`JsonMode.CLIENT` available as explicit opt-in). Hand-authored SQLAlchemy Core `AUTOCOMMIT` `func.json_agg` CTEs (`SQLDataclass`, `SQLModel`, `SQLAlchemy 2`) also complete in **1 RTT** (`44.2M–44.5M` total instr vs `pgdorm`'s `49.6M`, and `Django ORM`'s `95.7M`), while `pgdorm` achieves the **lowest Peak Python heap (`<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->269.1 KiB<!-- /dorm:benchval -->` vs `543.3 KiB–3.32 MiB`)** and retires **1.6×–2.2× fewer total instructions** than prefetch+encode peers (`Iceaxe`, `Oxyde`).
+Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON API response (`[{"reference_code": …, "charges": […]}, …]`). `pgdorm` compiles declarative `Select.include().into()` directly into a decorrelated CTE JSON aggregation (`JsonMode.SERVER` default) via `pool.json()` in **<!-- dorm:benchval nested_json_api.pgdorm.rtts -->1<!-- /dorm:benchval --> RTT** with zero Python model hydration (`JsonMode.CLIENT` available as explicit opt-in). Hand-authored SQLAlchemy Core `AUTOCOMMIT` `func.json_agg` CTEs (`SQLDataclass`, `SQLModel`, `SQLAlchemy 2`) also complete in **1 RTT** (`44.2M–44.5M` total instr vs `pgdorm`'s `49.6M`, and `Django ORM`'s `95.7M`), while `pgdorm` achieves the **lowest Peak Python heap (`<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->273.5 KiB<!-- /dorm:benchval -->` vs `543.3 KiB–3.32 MiB`)** and retires **1.6×–2.2× fewer total instructions** than prefetch+encode peers (`Iceaxe`, `Oxyde`).
 
 ## Chart & metrics
 
@@ -11,19 +11,19 @@ Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON A
 <!-- dorm:bench nested_json_api -->
 | ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| SQLModel | **44.4M** (1.6M + 42.8M) | 789.2 KiB | **1** | 2.94 ms | 4.20 ms |
-| **pgdorm** | **49.7M** (2.0M + 47.7M) | 269.1 KiB | **1** | 3.44 ms | 4.64 ms |
-| SQLDataclass | **72.8M** (1.4M + 71.5M) | 784.0 KiB | **1** | 3.19 ms | 4.32 ms |
-| SQLAlchemy 2 | **78.1M** (1.6M + 76.5M) | 789.6 KiB | **1** | 3.08 ms | 4.41 ms |
-| Django ORM | **95.8M** (9.2M + 86.6M) | 543.6 KiB | **1** | 6.22 ms | 8.56 ms |
-| Oxyde | **159.9M** (92.0M + 67.9M) | 3.32 MiB | **4** | 0.77 ms | 8.69 ms |
-| Iceaxe | **187.8M** (65.6M + 122.3M) | 2.58 MiB | **2** | 1.19 ms | 7.50 ms |
+| SQLDataclass | **44.3M** (1.3M + 43.0M) | 774.5 KiB | **1** | 2.84 ms | 4.06 ms |
+| SQLModel | **44.3M** (1.6M + 42.7M) | 661.4 KiB | **1** | 2.84 ms | 4.11 ms |
+| SQLAlchemy 2 | **44.5M** (1.7M + 42.8M) | 621.8 KiB | **1** | 2.86 ms | 4.05 ms |
+| **pgdorm** | **50.1M** (2.1M + 47.9M) | 273.5 KiB | **1** | 3.19 ms | 4.20 ms |
+| Iceaxe | **78.9M** (65.4M + 13.5M) | 2.55 MiB | **2** | 0.86 ms | 5.87 ms |
+| Django ORM | **94.9M** (9.2M + 85.7M) | 543.5 KiB | **1** | 5.86 ms | 8.11 ms |
+| Oxyde | **107.2M** (92.7M + 14.4M) | 3.32 MiB | **4** | 0.80 ms | 7.66 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
 > **Best practice: Decorrelated CTE `Select.include().into()` + `pool.json()` (`JsonMode.SERVER` default)**
 >
-> Passing declarative `Select.include(...).into(Dto)` directly to `pool.json()` defaults to **`JsonMode.SERVER`**, compiling a decorrelated materialized CTE (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(json_build_object(...)), '[]'::json) FROM _p LEFT JOIN _c0 ...`) that keeps **1 RTT** and minimal Python heap (`<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->269.1 KiB<!-- /dorm:benchval -->`) without N+1 queries or Cartesian blowup. Pass `mode=pgd.enums.JsonMode.CLIENT` explicitly whenever you want client-side serialization from binary wire arrays.
+> Passing declarative `Select.include(...).into(Dto)` directly to `pool.json()` defaults to **`JsonMode.SERVER`**, compiling a decorrelated materialized CTE (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(json_build_object(...)), '[]'::json) FROM _p LEFT JOIN _c0 ...`) that keeps **1 RTT** and minimal Python heap (`<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->273.5 KiB<!-- /dorm:benchval -->`) without N+1 queries or Cartesian blowup. Pass `mode=pgd.enums.JsonMode.CLIENT` explicitly whenever you want client-side serialization from binary wire arrays.
 
 ## Everyday ORM vs hand-tuned peer code
 
@@ -32,10 +32,10 @@ All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapte
 
 | Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| SQLAlchemy 2 | Tuned (ranked) | **1** | **78.1M** (1.6M + 76.5M) | 789.6 KiB | 4.41 ms | — | — |
-| SQLAlchemy 2 | Everyday ORM | 4 | **191.9M** (165.7M + 26.2M) | 5.07 MiB | 16.05 ms | 29 | [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html#select-in-loading) |
-| Django ORM | Tuned (ranked) | **1** | **95.8M** (9.2M + 86.6M) | 543.6 KiB | 8.56 ms | — | — |
-| Django ORM | Everyday ORM | 2 | **206.3M** (190.6M + 15.7M) | 3.15 MiB | 14.70 ms | 24 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#prefetch-related) |
+| SQLAlchemy 2 | Tuned (ranked) | **1** | **44.5M** (1.7M + 42.8M) | 621.8 KiB | 4.05 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 4 | **180.6M** (166.1M + 14.5M) | 5.11 MiB | 15.04 ms | 29 | [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html#select-in-loading) |
+| Django ORM | Tuned (ranked) | **1** | **94.9M** (9.2M + 85.7M) | 543.5 KiB | 8.11 ms | — | — |
+| Django ORM | Everyday ORM | 2 | **207.0M** (189.9M + 17.2M) | 3.15 MiB | 15.09 ms | 24 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#prefetch-related) |
 
 <details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
 <summary>SQLAlchemy 2 — Everyday ORM (29 LOC)</summary>
