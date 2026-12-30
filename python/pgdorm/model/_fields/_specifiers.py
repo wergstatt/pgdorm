@@ -484,6 +484,7 @@ def partition_key(
     fk: PartitionStrategy | None = None,
     *,
     strategy: PartitionStrategy | None = None,
+    default: object = UNSET,
     comment: str | None = None,
 ) -> _FieldReturn: ...
 
@@ -496,6 +497,7 @@ def partition_key(
     strategy: PartitionStrategy | None = None,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     options: FkOptions | None = None,
+    default: object = UNSET,
     comment: str | None = None,
 ) -> _FieldReturn: ...
 
@@ -507,9 +509,11 @@ def partition_key(
     strategy: PartitionStrategy | None = None,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     options: FkOptions | None = None,
+    default: object = UNSET,
     comment: str | None = None,
 ) -> _FieldReturn:
     validate_comment(comment)
+    coerced_default = coerce_expr_default(default)
     fk_arg, eff_strategy = _resolve_partition_strategy(fk, strategy)
     if fk_arg is None:
         if on_delete is not None:
@@ -521,6 +525,7 @@ def partition_key(
             identity=False,
             is_partition_key=True,
             partition_strategy=eff_strategy,
+            default=coerced_default,
             comment=comment,
         )
     validated_target = _validate_fk_target(fk_arg)
@@ -534,6 +539,7 @@ def partition_key(
         identity=False,
         is_partition_key=True,
         partition_strategy=eff_strategy,
+        default=coerced_default,
         fk_target=validated_target,
         fk_on_delete=on_del,
         fk_defer=defer_mode,

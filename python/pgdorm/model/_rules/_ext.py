@@ -84,6 +84,10 @@ def finalize_partition_and_pk(
         set_table_meta(cls, replace(meta, pk_order=pk_order), ("pk_order",))
         return
     tbl_name = meta.table
+    for c in part_cols:
+        if cols[c].is_created_at and not cols[c].partition_key:
+            cols[c].partition_key = True
+            cols[c].primary_key = True
     bad = [c for c in part_cols if not cols[c].partition_key]
     if bad:
         if any(cols[c].primary_key for c in bad):
