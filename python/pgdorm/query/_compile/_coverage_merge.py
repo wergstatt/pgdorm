@@ -274,8 +274,9 @@ def emit_merge_probes(
         return
     if isinstance(stmt.source, ReadQuery) and state.query_emitter is not None:
         state.query_emitter(stmt.source, state, writer, ctx, parts, render_subq)
+    src_cte_name = f"_cov_mgsrc_{state.next_helper_id()}"
     src_cte_sql, source_cols = _merge_source_cte(stmt, writer, render_subq)
-    parts.append(ProbeCtePart(name="_cov_mgsrc_0", sql=src_cte_sql, branch_indices=[]))
+    parts.append(ProbeCtePart(name=src_cte_name, sql=src_cte_sql, branch_indices=[]))
 
     t_ref = writer.format_table_ref(stmt.table)
     has_by_source = any(c.match_kind == "not_matched_by_source" for c in stmt.when_clauses)
@@ -300,9 +301,9 @@ def emit_merge_probes(
             else t_marker
         )
         mg_src_from = (
-            "(SELECT true AS _cov_s, * FROM _cov_mgsrc_0) AS s"
+            render_sql_template(t"(SELECT true AS _cov_s, * FROM {Sql(src_cte_name)}) AS s")
             if has_by_source
-            else "_cov_mgsrc_0 AS s"
+            else f"{src_cte_name} AS s"
         )
         from_sql = f"{mg_src_from}\n  {join_kw} {t_ref} AS t ON {on_sql}"
 

@@ -81,6 +81,7 @@ class _EntryMeta:
     branches: tuple[SqlBranch, ...]
     unprobeable_reason: str | None
     unprobeable_ack_reason: str | None = None
+    probe_notes: tuple[str, ...] = ()
     probe_sql: str | None = None
     probe_timing: str | None = None
     param_names: tuple[str, ...] | None = None
@@ -117,7 +118,7 @@ class _MutableQueryEntry:
         self._seen_exec = False
 
     def _apply_hits(self, hits: Sequence[bool] | None) -> None:
-        if hits is None or self.meta.unprobeable_reason is not None:
+        if hits is None or not self.meta.branches:
             return
         for idx, hit in enumerate(hits):
             if hit and idx < len(self.hit_counts):
@@ -155,7 +156,7 @@ class _MutableQueryEntry:
 
     def is_fully_covered(self) -> bool:
         n = len(self.meta.branches)
-        if self.meta.unprobeable_reason is not None or n == 0:
+        if n == 0:
             return True
         return (self.hit_mask & ((1 << n) - 1)) == ((1 << n) - 1)
 
@@ -185,6 +186,7 @@ class _MutableQueryEntry:
             unprobeable_reason=self.meta.unprobeable_reason,
             unprobeable_ack_reason=self.unprobeable_ack_reason,
             probe_errors=tuple(sorted(set(self.probe_errors))),
+            probe_notes=self.meta.probe_notes,
             probe_sql=self.probe_sql,
             probe_timing=self.probe_timing,
             param_names=self.meta.param_names,
@@ -303,6 +305,7 @@ def inspect_coverage(
         executions=0,
         unprobeable_reason=prepared.unprobeable_reason,
         unprobeable_ack_reason=ack,
+        probe_notes=prepared.probe_notes,
         probe_sql=prepared.probe_sql,
         probe_timing=prepared.probe_timing,
         param_names=param_names,
@@ -574,6 +577,7 @@ class SqlCoverageRecorder:
         if not self._strict and branches:
             branches, hits = _filter_non_strict(branches, hits)
         unp_reason = probe.unprobeable_reason if probe is not None else None
+        probe_notes = probe.probe_notes if probe is not None else ()
         probe_sql = probe.probe_sql if self._capture_probe_sql and probe is not None else None
         probe_timing = probe.probe_timing if self._capture_probe_sql and probe is not None else None
         entry = self._entries.get(pending.shape_hash)
@@ -586,6 +590,7 @@ class SqlCoverageRecorder:
                     branches=branches,
                     unprobeable_reason=unp_reason,
                     unprobeable_ack_reason=pending.unprobeable_ack_reason,
+                    probe_notes=probe_notes,
                     probe_sql=probe_sql,
                     probe_timing=probe_timing,
                     param_names=pending.param_names,
@@ -642,6 +647,7 @@ class SqlCoverageRecorder:
                     executions=0,
                     unprobeable_reason=inspected.unprobeable_reason,
                     unprobeable_ack_reason=inspected.unprobeable_ack_reason,
+                    probe_notes=inspected.probe_notes,
                     probe_sql=inspected.probe_sql if self._capture_probe_sql else None,
                     probe_timing=inspected.probe_timing if self._capture_probe_sql else None,
                     param_names=pnames,

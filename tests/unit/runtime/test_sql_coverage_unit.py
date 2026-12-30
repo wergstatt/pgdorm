@@ -93,24 +93,29 @@ def test_sql_query_coverage_metrics_and_large_bitmask() -> None:
     )
     assert q.coverage_pct == pytest.approx(5.0)
 
-    for empty_q in (
-        make_query("aaaaaaaaaaaaaaaa", "SELECT * FROM core.room", executions=0),
-        make_query(
-            "bbbbbbbbbbbbbbbb",
-            "WITH w AS (DELETE FROM core.room RETURNING room_id) SELECT * FROM w",
-            branches=branches[:2],
-            hit_mask=0b11,
-            executions=0,
-            unprobeable_reason="writable_cte",
-        ),
-    ):
-        assert (
-            empty_q.total_count,
-            empty_q.covered_count,
-            empty_q.covered_branches,
-            empty_q.missed_branches,
-            empty_q.coverage_pct,
-        ) == (0, 0, (), (), 100.0)
+    empty_q = make_query("aaaaaaaaaaaaaaaa", "SELECT * FROM core.room", executions=0)
+    assert (
+        empty_q.total_count,
+        empty_q.covered_count,
+        empty_q.covered_branches,
+        empty_q.missed_branches,
+        empty_q.coverage_pct,
+    ) == (0, 0, (), (), 0.0)
+    partial_q = make_query(
+        "bbbbbbbbbbbbbbbb",
+        "WITH w AS (DELETE FROM core.room RETURNING room_id) SELECT * FROM w",
+        branches=branches[:2],
+        hit_mask=0b11,
+        executions=0,
+        unprobeable_reason="writable_cte: main query depends on w",
+    )
+    assert (
+        partial_q.total_count,
+        partial_q.covered_count,
+        len(partial_q.covered_branches),
+        partial_q.missed_branches,
+        partial_q.coverage_pct,
+    ) == (2, 2, 2, (), 100.0)
 
 
 def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
@@ -170,10 +175,10 @@ def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
         (r1, 101.0, ValueError, r"between 0\.0 and 100\.0"),
         (r1, float("nan"), ValueError, r"between 0\.0 and 100\.0"),
         (SqlCoverageReport(), 1.0, AssertionError, "0/0 coverable branches"),
+        (SqlCoverageReport(), 0.0, AssertionError, "0/0 coverable branches"),
     ):
         with pytest.raises(exc, match=match):
             rep.assert_min_coverage(threshold)
-    SqlCoverageReport().assert_min_coverage(0.0)
 
     merged = r1.merge(r2)
     assert (merged.total_branches, merged.covered_branches, merged.missed_branches) == (5, 4, 1)

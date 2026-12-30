@@ -149,6 +149,7 @@ def _parse_query_entry(entry: object) -> SqlQueryCoverage:
         unprobeable_reason=_optional_str(entry, "unprobeable_reason", reject_blank=True),
         unprobeable_ack_reason=_optional_str(entry, "unprobeable_ack_reason", reject_blank=True),
         probe_errors=_parse_str_list(entry.get("probe_errors"), "probe_errors"),
+        probe_notes=_parse_str_list(entry.get("probe_notes"), "probe_notes"),
         probe_sql=_optional_str(entry, "probe_sql"),
         probe_timing=_optional_str(entry, "probe_timing"),
         param_names=param_names,
@@ -207,6 +208,8 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, JsonValue]:
         "probe_errors": list(q.probe_errors),
     }
     extras: dict[str, JsonValue] = {}
+    if q.probe_notes:
+        extras.update(probe_notes=list(q.probe_notes))
     if q.probe_sql is not None:
         extras.update(probe_sql=q.probe_sql)
     if q.probe_timing is not None:
@@ -221,7 +224,7 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, JsonValue]:
 def build_payload(queries: tuple[SqlQueryCoverage, ...], root: str | None) -> dict[str, JsonValue]:
     total = sum(q.total_count for q in queries)
     covered = sum(q.covered_count for q in queries)
-    pct = 100.0 if total == 0 else (covered / total) * 100.0
+    pct = 0.0 if total == 0 else (covered / total) * 100.0
     ack_unp = sum(
         1 for q in queries if q.unprobeable_reason is not None and q.unprobeable_ack_reason
     )

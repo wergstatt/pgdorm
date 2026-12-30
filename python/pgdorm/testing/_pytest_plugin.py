@@ -249,12 +249,13 @@ def _evaluate_regression(diff: SqlCoverageDiff, *, fail_on_regression: bool) -> 
 def _evaluate_floor_gate(state: _PluginState, report: SqlCoverageReport) -> str | None:
     if state.fail_under is None:
         return None
-    if state.fail_under > 0.0 and report.total_branches == 0:
+    if report.total_branches == 0:
         return (
             f"FAIL: Required SQL branch coverage >= {state.fail_under:.1f}%, "
-            "but 0 coverable SQL branches were observed."
+            "but 0 coverable SQL branches were observed "
+            "(check --pgdorm-sql-cov-source or whether queries ran)."
         )
-    if report.total_branches > 0 and report.coverage_pct < state.fail_under:
+    if report.coverage_pct < state.fail_under:
         return (
             f"FAIL: SQL branch coverage {report.coverage_pct:.2f}% "
             f"({report.covered_branches}/{report.total_branches}) "

@@ -98,14 +98,14 @@ def combine_sql_coverage(
             f"SQL coverage observed {len(stale)} stale .allow_unprobeable(...) "
             "acknowledgment(s) on now-probeable query(ies) (--fail-on-stale-ack).",
         )
-    if threshold > 0.0 and report.total_branches == 0:
+    if report.total_branches == 0:
         return (
             report,
             threshold,
             f"Required SQL branch coverage >= {threshold:.1f}%, "
             "but 0 coverable SQL branches were observed.",
         )
-    if report.total_branches > 0 and report.coverage_pct < threshold:
+    if report.coverage_pct < threshold:
         return (
             report,
             threshold,

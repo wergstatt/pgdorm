@@ -47,7 +47,7 @@ class SqlCoverageReport:
     @property
     def coverage_pct(self) -> float:
         total = self.total_branches
-        return 100.0 if total == 0 else (self.covered_branches / total) * 100.0
+        return 0.0 if total == 0 else (self.covered_branches / total) * 100.0
 
     @property
     def unprobeable_queries(self) -> tuple[SqlQueryCoverage, ...]:
@@ -140,12 +140,12 @@ class SqlCoverageReport:
                 f"SQL coverage observed {len(self.unacknowledged_unprobeable_queries)} "
                 f"unacknowledged unprobeable query(ies):\n{self.format_term()}"
             )
-        if min_pct > 0.0 and self.total_branches == 0:
+        if self.total_branches == 0:
             raise AssertionError(
                 f"Required SQL branch coverage >= {min_pct:.1f}%, but 0/0 coverable branches "
-                "were observed."
+                "were observed (check --pgdorm-sql-cov-source or whether queries ran)."
             )
-        if self.total_branches > 0 and self.coverage_pct < min_pct:
+        if self.coverage_pct < min_pct:
             raise AssertionError(
                 f"SQL branch coverage {self.coverage_pct:.1f}% "
                 f"({self.covered_branches}/{self.total_branches}) "

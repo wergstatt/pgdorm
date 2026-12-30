@@ -168,6 +168,7 @@ class SqlWriter(ExprRenderCtx):
         "param_raw_types",
         "param_types",
         "params",
+        "strip_row_locks",
         "subquery_renderer",
         "unfiltered",
     )
@@ -198,6 +199,7 @@ class SqlWriter(ExprRenderCtx):
         self.check_table_scope = not forbid_params
         self.allow_seq_scan = False
         self.unfiltered = False
+        self.strip_row_locks = False
         self._attach_sink(_ParamSink())
 
     def _attach_sink(self, sink: _ParamSink) -> None:
@@ -311,6 +313,7 @@ class SqlWriter(ExprRenderCtx):
         child.table_scope = dict(self.table_scope) if self.table_scope is not None else None
         child.allow_seq_scan = self.allow_seq_scan
         child.unfiltered = self.unfiltered
+        child.strip_row_locks = self.strip_row_locks
         return child
 
     def _record_param(

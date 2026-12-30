@@ -34,13 +34,18 @@ from pgdorm.query._compile._coverage_dml import (
 )
 from pgdorm.query._compile._coverage_merge import emit_merge_probes
 from pgdorm.query._compile._coverage_nullability import NullContext, infer_cte_not_null_cols
-from pgdorm.query._compile._coverage_safety import check_probe_safety
+from pgdorm.query._compile._coverage_safety import (
+    SKIP_LOCKED_PROBE_NOTE,
+    check_probe_safety,
+    has_skip_locked,
+)
 from pgdorm.query._compile._coverage_select import ProbeCtePart
 from pgdorm.query._compile._coverage_setop_cte import (
     _emit_query_probes,
     emit_with_and_body_probes,
 )
 from pgdorm.query._compile._coverage_types import PreparedProbe, ProbeBuilderState
+from pgdorm.query._compile._coverage_wcte import analyze_write_with, normalize_write_with
 from pgdorm.query._compile._prepare import BoundQuery, PreparedQuery
 from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter
@@ -210,32 +215,39 @@ def _prepare_dml_ctes(
     return body, user_cte_sql or render_cte_list(writer, all_ctes, _render_subquery_cb), cur_ctx
 
 
-def _compile_dml_probe(
-    inner_stmt: Executable[object],
+def _emit_single_dml_body(
+    dml_body: Executable[object],
     ret_items: tuple[object, ...],
     state: ProbeBuilderState,
     writer: SqlWriter,
-    ctx: NullContext,
-) -> PreparedProbe:
-    parts_dml: list[ProbeCtePart] = []
-    dml_body, user_cte_dml, dml_ctx = _prepare_dml_ctes(inner_stmt, state, writer, ctx, parts_dml)
+    dml_ctx: NullContext,
+    parts: list[ProbeCtePart],
+    *,
+    probe_dml_match: bool = False,
+) -> None:
     if isinstance(dml_body, (Update, Delete)):
         emit_update_delete_probes(
-            dml_body, ret_items, state, writer, dml_ctx, parts_dml, _render_subquery_cb
+            dml_body,
+            ret_items,
+            state,
+            writer,
+            dml_ctx,
+            parts,
+            _render_subquery_cb,
+            probe_dml_match=probe_dml_match,
         )
     elif isinstance(dml_body, (Insert, InsertMany, InsertFromSelect)):
-        emit_insert_probes(
-            dml_body, ret_items, state, writer, dml_ctx, parts_dml, _render_subquery_cb
-        )
+        emit_insert_probes(dml_body, ret_items, state, writer, dml_ctx, parts, _render_subquery_cb)
     elif isinstance(dml_body, Merge):
-        emit_merge_probes(
-            dml_body, ret_items, state, writer, dml_ctx, parts_dml, _render_subquery_cb
-        )
-    elif isinstance(dml_body, UpdateMany):
-        return PreparedProbe()
+        emit_merge_probes(dml_body, ret_items, state, writer, dml_ctx, parts, _render_subquery_cb)
 
-    probe_sql = _assemble_probe_sql(user_cte_dml, parts_dml)
-    timing = "before_main" if probe_sql is not None or state.branches else None
+
+def _finalize_prepared_probe(
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    probe_sql: str | None,
+    timing: str | None,
+) -> PreparedProbe:
     unprobeable = "; ".join(state.unprobeable_notes) if state.unprobeable_notes else None
     return PreparedProbe(
         branches=tuple(state.branches),
@@ -245,7 +257,70 @@ def _compile_dml_probe(
         probe_param_oids=tuple(writer.param_oids),
         probe_timing=timing,
         unprobeable_reason=unprobeable,
+        probe_notes=tuple(state.probe_notes),
     )
+
+
+def _compile_write_with_probe(
+    w_stmt: WriteWithQuery[object],
+    ret_items: tuple[object, ...],
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+) -> PreparedProbe:
+    plan = analyze_write_with(w_stmt)
+    parts: list[ProbeCtePart] = []
+    user_cte_sql: str | None = None
+    cur_ctx = ctx
+    if plan.probeable_read_ctes:
+        user_cte_sql, cte_parts = emit_with_and_body_probes(
+            WithQuery(ctes=plan.probeable_read_ctes, query=Select(source=None)),
+            state,
+            writer,
+            ctx,
+            _render_subquery_cb,
+        )
+        parts.extend(cte_parts)
+        for rc in plan.probeable_read_ctes:
+            cur_ctx = cur_ctx.with_overrides(
+                extra_not_null={f"cte:{rc.name}": infer_cte_not_null_cols(rc, cur_ctx)}
+            )
+        user_cte_sql = user_cte_sql or render_cte_list(
+            writer, plan.probeable_read_ctes, _render_subquery_cb
+        )
+    for wc in plan.probeable_write_ctes:
+        wc_inner, wc_ret = _unwrap_stmt_and_returning(wc.query)
+        _emit_single_dml_body(wc_inner, wc_ret, state, writer, cur_ctx, parts, probe_dml_match=True)
+    if plan.body_probeable:
+        body = w_stmt.query
+        if isinstance(body, (Select, SetOp, WithQuery)):
+            _emit_query_probes(body, state, writer, cur_ctx, parts, _render_subquery_cb)
+        else:
+            _emit_single_dml_body(
+                body, ret_items, state, writer, cur_ctx, parts, probe_dml_match=False
+            )
+    for reason in plan.dependent_reasons:
+        state.note_unprobeable(reason)
+    probe_sql = _assemble_probe_sql(user_cte_sql, parts)
+    timing = "before_main" if probe_sql is not None or state.branches else None
+    return _finalize_prepared_probe(state, writer, probe_sql, timing)
+
+
+def _compile_dml_probe(
+    inner_stmt: Executable[object],
+    ret_items: tuple[object, ...],
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+) -> PreparedProbe:
+    parts_dml: list[ProbeCtePart] = []
+    dml_body, user_cte_dml, dml_ctx = _prepare_dml_ctes(inner_stmt, state, writer, ctx, parts_dml)
+    if isinstance(dml_body, UpdateMany):
+        return PreparedProbe(probe_notes=tuple(state.probe_notes))
+    _emit_single_dml_body(dml_body, ret_items, state, writer, dml_ctx, parts_dml)
+    probe_sql = _assemble_probe_sql(user_cte_dml, parts_dml)
+    timing = "before_main" if probe_sql is not None or state.branches else None
+    return _finalize_prepared_probe(state, writer, probe_sql, timing)
 
 
 def _compile_probe_for_stmt(
@@ -271,6 +346,7 @@ def _compile_probe_for_stmt(
         subquery_renderer=_render_subquery_cb,
     )
     writer.check_table_scope = False
+    writer.strip_row_locks = True
     shortcut_dml = (
         bool(spec.get("shortcut_dml", False))
         if isinstance(spec, Mapping)
@@ -283,9 +359,13 @@ def _compile_probe_for_stmt(
         shortcut_dml=shortcut_dml,
         query_emitter=_emit_query_probes,
     )
+    if has_skip_locked(stmt):
+        state.note_probe(SKIP_LOCKED_PROBE_NOTE)
 
     assert stmt is not None
     inner_stmt, ret_items = _unwrap_stmt_and_returning(stmt)
+    if (w_norm := normalize_write_with(inner_stmt)) is not None:
+        return _compile_write_with_probe(w_norm, ret_items, state, writer, ctx)
     is_read = isinstance(inner_stmt, (Select, SetOp)) or (
         isinstance(inner_stmt, WithQuery) and isinstance(inner_stmt.query, (Select, SetOp))
     )
@@ -295,16 +375,7 @@ def _compile_probe_for_stmt(
         )
         probe_sql = _assemble_probe_sql(user_cte_sql, parts)
         timing = "read_only" if probe_sql is not None else None
-        unprobeable = "; ".join(state.unprobeable_notes) if state.unprobeable_notes else None
-        return PreparedProbe(
-            branches=tuple(state.branches),
-            probe_sql=probe_sql,
-            probe_params=tuple(writer.params),
-            probe_param_types=tuple(writer.param_types),
-            probe_param_oids=tuple(writer.param_oids),
-            probe_timing=timing,
-            unprobeable_reason=unprobeable,
-        )
+        return _finalize_prepared_probe(state, writer, probe_sql, timing)
     return _compile_dml_probe(inner_stmt, ret_items, state, writer, ctx)
 
 

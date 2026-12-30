@@ -48,7 +48,8 @@ def test_assert_sql_cov_validates_fail_under_bounds(invalid: float) -> None:
 
 
 def test_assert_sql_cov_empty_and_passing_reports() -> None:
-    assert_sql_cov(SqlCoverageReport(), fail_under=0.0)
+    with pytest.raises(AssertionError, match="0 coverable branches"):
+        assert_sql_cov(SqlCoverageReport(), fail_under=0.0)
     with pytest.raises(AssertionError, match="0 coverable branches"):
         assert_sql_cov(SqlCoverageReport())
     assert_sql_cov(

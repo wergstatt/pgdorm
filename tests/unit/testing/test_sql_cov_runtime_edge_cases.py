@@ -299,13 +299,19 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
     check_probe_safety = safety_mod.check_probe_safety
 
     cv = pgd.func.currval("seq_x")
-    ins_map = pgd.insert(Guest).values(email="a@b.c", first_name=cv, last_name="L")
+    ins_map = (
+        pgd.insert(Guest)
+        .values(email="a@b.c", first_name=cv, last_name="L")
+        .on_conflict_do_nothing(Guest.email)
+    )
     for unsafe_stmt in (
         ins_map,
-        pgd.insert(pgd.Create(Guest, email="a@b.c", first_name=cv, last_name="L")),
-        pgd.insert(Guest).values(
-            Guest(email="a@b.c", first_name="F", last_name="L"), first_name=cv
-        ),
+        pgd.insert(
+            pgd.Create(Guest, email="a@b.c", first_name=cv, last_name="L")
+        ).on_conflict_do_nothing(Guest.email),
+        pgd.insert(Guest)
+        .values(Guest(email="a@b.c", first_name="F", last_name="L"), first_name=cv)
+        .on_conflict_do_nothing(Guest.email),
         pgd.select(Dormitory).semi_join(Room, where=Room.floor == cv),
     ):
         assert check_probe_safety(unsafe_stmt) == "volatile_function:currval"
@@ -314,6 +320,7 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
         == "volatile_function:currval"
     )
     for safe_stmt in (
+        pgd.insert(Guest).values(email="a@b.c", first_name=cv, last_name="L"),
         pgd.insert(Guest).values(email="a@b.c", first_name="F", last_name="L"),
         pgd.insert(pgd.Create(Guest, email="a@b.c", first_name="F", last_name="L")),
         pgd.select(Dormitory).semi_join(Room, where=Room.floor > 0),
@@ -346,12 +353,22 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
 
     rls_mod = importlib.import_module("pgdorm.testing._rls_cov")
     pol_with_using = SimpleNamespace(
-        name="p_select", using_expr=object(), using_sql="dormitory_id = 1", roles=("app_user",)
+        name="p_select",
+        using_expr=object(),
+        using_delegate=None,
+        using_sql="dormitory_id = 1",
+        roles=("app_user",),
     )
     fake_tbl = SimpleNamespace(
         __pg_meta__=SimpleNamespace(
             resolved_policies=(
-                SimpleNamespace(name="p_insert_only", using_expr=None, roles=("app_user",)),
+                SimpleNamespace(
+                    name="p_insert_only",
+                    using_expr=None,
+                    using_delegate=None,
+                    using_sql=None,
+                    roles=("app_user",),
+                ),
                 pol_with_using,
             )
         )

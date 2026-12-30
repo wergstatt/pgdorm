@@ -511,7 +511,7 @@ def _append_tail_clauses(
         lines.append(f"LIMIT {writer.bind_limit_or_offset(sel.limit_val, label='limit()')}")
     if sel.offset_val is not None:
         lines.append(f"OFFSET {writer.bind_limit_or_offset(sel.offset_val, label='offset()')}")
-    if sel.row_lock is not None:
+    if sel.row_lock is not None and not writer.strip_row_locks:
         lines.append(_render_row_lock(sel.row_lock))
 
 

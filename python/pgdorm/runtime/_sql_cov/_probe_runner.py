@@ -355,7 +355,7 @@ def finish_probe(
         return
     merged_hits = (
         _merge_dml_result_hits(probe, hits, rows_affected)
-        if probe is not None and probe.unprobeable_reason is None
+        if probe is not None and (probe.unprobeable_reason is None or probe.branches)
         else None
     )
     for rec, cs in pending.targets:

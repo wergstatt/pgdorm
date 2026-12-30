@@ -41,6 +41,7 @@ class SqlQueryCoverage:
     unprobeable_reason: str | None = None
     unprobeable_ack_reason: str | None = None
     probe_errors: tuple[str, ...] = ()
+    probe_notes: tuple[str, ...] = ()
     probe_sql: str | None = None
     probe_timing: str | None = None
     param_names: tuple[str, ...] | None = None
@@ -51,23 +52,19 @@ class SqlQueryCoverage:
 
     @property
     def total_count(self) -> int:
-        return 0 if self.unprobeable_reason is not None else len(self.branches)
+        return len(self.branches)
 
     @property
     def covered_branches(self) -> tuple[SqlBranch, ...]:
-        if self.unprobeable_reason is not None:
-            return ()
         return tuple(b for i, b in enumerate(self.branches) if (self.hit_mask >> i) & 1)
 
     @property
     def missed_branches(self) -> tuple[SqlBranch, ...]:
-        if self.unprobeable_reason is not None:
-            return ()
         return tuple(b for i, b in enumerate(self.branches) if not ((self.hit_mask >> i) & 1))
 
     @property
     def covered_count(self) -> int:
-        if self.unprobeable_reason is not None or not self.branches:
+        if not self.branches:
             return 0
         valid_bits = (1 << len(self.branches)) - 1
         return (self.hit_mask & valid_bits).bit_count()
@@ -76,7 +73,7 @@ class SqlQueryCoverage:
     def coverage_pct(self) -> float:
         total = self.total_count
         if total == 0:
-            return 100.0
+            return 0.0
         return (self.covered_count / total) * 100.0
 
 
@@ -393,7 +390,7 @@ def _merge_query_pair(a: SqlQueryCoverage, b: SqlQueryCoverage) -> SqlQueryCover
         raise ValueError(
             f"Cannot merge probeable and unprobeable entries for shape_hash {a.shape_hash!r}."
         )
-    if a.unprobeable_reason is None and not _branches_compatible(a.branches, b.branches):
+    if (a.branches or b.branches) and not _branches_compatible(a.branches, b.branches):
         raise ValueError(
             f"Cannot merge incompatible branches for shape_hash {a.shape_hash!r}: "
             f"{len(a.branches)} vs {len(b.branches)}."
@@ -418,6 +415,7 @@ def _merge_query_pair(a: SqlQueryCoverage, b: SqlQueryCoverage) -> SqlQueryCover
             a.unprobeable_ack_reason, b.unprobeable_ack_reason
         ),
         probe_errors=tuple(sorted(set(a.probe_errors) | set(b.probe_errors))),
+        probe_notes=tuple(sorted(set(a.probe_notes) | set(b.probe_notes))),
         probe_sql=_pick_min_str(a.probe_sql, b.probe_sql),
         probe_timing=_pick_min_str(a.probe_timing, b.probe_timing),
         param_names=param_names,

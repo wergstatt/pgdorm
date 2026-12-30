@@ -75,8 +75,12 @@ def test_plugin_fail_under_zero_branches_guard(request: pytest.FixtureRequest) -
     assert rc_fail == pytest.ExitCode.TESTS_FAILED
     assert any("0 coverable SQL branches" in line for line, _ in rep_fail.lines)
 
-    rc_zero, _ = run_plugin_session(plugin, ["--pgdorm-sql-cov-fail-under=0"])
-    assert rc_zero == pytest.ExitCode.OK
+    rc_zero, rep_zero = run_plugin_session(plugin, ["--pgdorm-sql-cov-fail-under=0"])
+    assert rc_zero == pytest.ExitCode.TESTS_FAILED
+    assert any("0 coverable SQL branches" in line for line, _ in rep_zero.lines)
+
+    rc_no_floor, _ = run_plugin_session(plugin, ["--pgdorm-sql-cov"])
+    assert rc_no_floor == pytest.ExitCode.OK
 
     rc_int, _ = run_plugin_session(
         plugin, ["--pgdorm-sql-cov-fail-under=50"], exitstatus=pytest.ExitCode.INTERRUPTED

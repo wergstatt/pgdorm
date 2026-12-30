@@ -144,11 +144,14 @@ def test_fail_under_zero_vs_positive_on_all_unprobeable_and_nan(tmp_path: Path) 
             ),
         )
     )
-    assert (all_unp.total_branches, all_unp.coverage_pct) == (0, 100.0)
+    assert (all_unp.total_branches, all_unp.coverage_pct) == (0, 0.0)
     workers = [("gw0", {"pgdorm_sql_cov": all_unp.to_payload()}, None)]
 
-    rc_zero, _ = run_plugin_session(plugin, ["--pgdorm-sql-cov-fail-under=0"], workers)
-    assert rc_zero == pytest.ExitCode.OK
+    rc_no_floor, _ = run_plugin_session(plugin, ["--pgdorm-sql-cov"], workers)
+    assert rc_no_floor == pytest.ExitCode.OK
+    rc_zero, rep_zero = run_plugin_session(plugin, ["--pgdorm-sql-cov-fail-under=0"], workers)
+    assert rc_zero == pytest.ExitCode.TESTS_FAILED
+    assert any("0 coverable SQL branches" in ln for ln, _ in rep_zero.lines)
     rc_pos, rep_pos = run_plugin_session(plugin, ["--pgdorm-sql-cov-fail-under=0.1"], workers)
     assert rc_pos == pytest.ExitCode.TESTS_FAILED
     assert any("0 coverable SQL branches" in ln for ln, _ in rep_pos.lines)
@@ -159,7 +162,7 @@ def test_fail_under_zero_vs_positive_on_all_unprobeable_and_nan(tmp_path: Path) 
 
     unp_file = tmp_path / "unprobeable.json"
     unp_file.write_text(all_unp.to_json(), encoding="utf-8")
-    assert combine_main([str(unp_file), "--fail-under", "0"]) == 0
+    assert combine_main([str(unp_file), "--fail-under", "0"]) == 1
     assert combine_main([str(unp_file), "--fail-under", "0.1"]) == 1
 
     zero_cov = SqlCoverageReport(

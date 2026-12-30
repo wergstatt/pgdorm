@@ -39,6 +39,7 @@ class PreparedProbe:
     probe_param_oids: tuple[int, ...] = ()
     probe_timing: str | None = None  # "read_only" | "before_main" | "after_main"
     unprobeable_reason: str | None = None
+    probe_notes: tuple[str, ...] = ()
 
 
 class ProbeBuilderState:
@@ -47,6 +48,8 @@ class ProbeBuilderState:
     __slots__ = (
         "branches",
         "decision_counter",
+        "helper_counter",
+        "probe_notes",
         "query_emitter",
         "safe_functions",
         "search_path",
@@ -72,8 +75,19 @@ class ProbeBuilderState:
         self.query_emitter = query_emitter
         self.branches: list[BranchSpec] = []
         self.decision_counter = 0
+        self.helper_counter = 0
         self.subq_counter = 0
         self.unprobeable_notes: list[str] = []
+        self.probe_notes: list[str] = []
+
+    def next_helper_id(self) -> int:
+        hid = self.helper_counter
+        self.helper_counter += 1
+        return hid
+
+    def note_probe(self, note: str) -> None:
+        if note not in self.probe_notes:
+            self.probe_notes.append(note)
 
     def note_unprobeable(self, reason: str) -> None:
         if reason not in self.unprobeable_notes:

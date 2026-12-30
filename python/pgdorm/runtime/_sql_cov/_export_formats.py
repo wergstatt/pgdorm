@@ -45,6 +45,13 @@ def _decision_diagnosis(q: SqlQueryCoverage, branch: SqlBranch) -> str | None:
     return None
 
 
+def _format_unprobeable_tag(q: SqlQueryCoverage) -> str:
+    prefix = "PARTIAL" if q.branches else "SKIP"
+    if q.unprobeable_ack_reason:
+        return f"{prefix} (ack: {q.unprobeable_ack_reason})"
+    return f"{prefix} (UNACKNOWLEDGED)"
+
+
 def _append_term_sections(
     lines: list[str],
     unprobeable: list[SqlQueryCoverage],
@@ -56,12 +63,7 @@ def _append_term_sections(
         lines.append(f"\nUnprobeable queries ({len(unprobeable)}):")
         for q in unprobeable:
             label = _format_query_label(q.shape_hash, q.op_tag, q.callsites, resolved)
-            tag = (
-                f"SKIP (ack: {q.unprobeable_ack_reason})"
-                if q.unprobeable_ack_reason
-                else "SKIP (UNACKNOWLEDGED)"
-            )
-            lines.append(f"  {tag} {label} — {q.unprobeable_reason}")
+            lines.append(f"  {_format_unprobeable_tag(q)} {label} — {q.unprobeable_reason}")
     if stale_acks:
         lines.append(f"\nStale allow_unprobeable acknowledgments ({len(stale_acks)}):")
         for q in stale_acks:
@@ -83,6 +85,8 @@ def _append_query_term(
         f"  {label}: {q.covered_count}/{q.total_count} "
         f"({q.coverage_pct:.1f}%) [{q.executions} execs]"
     )
+    for note in q.probe_notes:
+        lines.append(f"    NOTE {note}")
     if show_missing:
         for b in q.missed_branches:
             lines.append(
@@ -107,6 +111,8 @@ def render_term(
     for q in queries:
         if q.unprobeable_reason is not None:
             unprobeable.append(q)
+            if q.branches:
+                _append_query_term(lines, q, show_missing=show_missing, resolved=resolved)
             continue
         if q.unprobeable_ack_reason is not None:
             stale_acks.append(q)
@@ -118,7 +124,7 @@ def render_term(
     _append_term_sections(lines, unprobeable, stale_acks, probe_errors, resolved)
     total = sum(q.total_count for q in queries)
     covered = sum(q.covered_count for q in queries)
-    pct = 100.0 if total == 0 else (covered / total) * 100.0
+    pct_str = "n/a" if total == 0 else f"{(covered / total) * 100.0:.1f}%"
     unack_n = sum(1 for q in unprobeable if not q.unprobeable_ack_reason)
     unp_label = (
         f"{len(unprobeable)} unprobeable [{unack_n} unacknowledged]"
@@ -126,7 +132,7 @@ def render_term(
         else "0 unprobeable"
     )
     lines.append(
-        f"TOTAL: {covered}/{total} branches ({pct:.1f}%) across {len(queries)} queries "
+        f"TOTAL: {covered}/{total} branches ({pct_str}) across {len(queries)} queries "
         f"({branchless} branchless, {unp_label}, {len(probe_errors)} probe errors)"
     )
     return "\n".join(lines)
@@ -137,7 +143,7 @@ def _group_by_file_line(
 ) -> dict[str, dict[int, list[SqlQueryCoverage]]]:
     by_file: dict[str, dict[int, list[SqlQueryCoverage]]] = defaultdict(lambda: defaultdict(list))
     for q in queries:
-        if q.unprobeable_reason is not None or not q.branches or not q.callsites:
+        if not q.branches or not q.callsites:
             continue
         primary = q.callsites[0]
         rel = _normalize_path_posix(primary.file, base_dir)
@@ -421,9 +427,11 @@ def _append_probe_query(lines: list[str], idx: int, q: SqlQueryCoverage, resolve
         lines.append(f"-- [{status}] {b.kind.value}:{b.outcome} — {b.sql_fragment}")
     if q.unprobeable_reason is not None:
         lines.append(f"-- (unprobeable: {q.unprobeable_reason})")
-    elif q.probe_sql is not None:
+    for note in q.probe_notes:
+        lines.append(f"-- (note: {note})")
+    if q.probe_sql is not None:
         lines.append(q.probe_sql)
-    else:
+    elif q.unprobeable_reason is None:
         lines.append("-- (no SQL probe: result-derived or branchless)")
 
 
@@ -436,8 +444,8 @@ def render_probes_sql(
     resolved = _resolve_base_dir(base_dir, root)
     total = sum(q.total_count for q in queries)
     covered = sum(q.covered_count for q in queries)
-    pct = 100.0 if total == 0 else (covered / total) * 100.0
-    lines = [f"-- pgdorm SQL Branch Coverage Probes ({covered}/{total} branches, {pct:.1f}%)"]
+    pct_str = "n/a" if total == 0 else f"{(covered / total) * 100.0:.1f}%"
+    lines = [f"-- pgdorm SQL Branch Coverage Probes ({covered}/{total} branches, {pct_str})"]
     for idx, q in enumerate(queries, start=1):
         _append_probe_query(lines, idx, q, resolved)
     return "\n".join(lines) + "\n"

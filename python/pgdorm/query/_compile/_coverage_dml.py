@@ -35,6 +35,7 @@ from pgdorm.query._compile._coverage_expr import (
 )
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
+    emit_decision_cte,
     emit_decision_items,
     render_from_source,
     wrap_array_cte,
@@ -137,6 +138,29 @@ def _emit_dml_subqueries(
     )
 
 
+def _emit_dml_match_probe_cte(
+    state: ProbeBuilderState,
+    parts: list[ProbeCtePart],
+    *,
+    verb: str,
+    table: type[Table],
+    from_sql: str,
+    where_sql: str | None,
+) -> None:
+    frag = f"{verb} {table.__pg_table__}"
+    exists_sql = format_exists_probe(from_sql, where_sql)
+    emit_decision_cte(
+        state,
+        parts,
+        kind=SqlBranchKind.DML_MATCH,
+        fragment=frag,
+        outcomes=(
+            Outcome(name="non_zero_rows", sql=exists_sql, description=f"{frag} non_zero_rows"),
+            Outcome(name="zero_rows", sql=f"NOT ({exists_sql})", description=f"{frag} zero_rows"),
+        ),
+    )
+
+
 def emit_update_delete_probes(
     stmt: Update[object] | Delete[object],
     returning_items: tuple[object, ...],
@@ -145,11 +169,14 @@ def emit_update_delete_probes(
     ctx: NullContext,
     parts: list[ProbeCtePart],
     render_subq: SubqRenderer | None = None,
+    *,
+    probe_dml_match: bool = False,
 ) -> None:
     """Emit DML_MATCH/OPTIMISTIC_LOCK + WHERE + SET + post-mutation RETURNING probes."""
     verb = "UPDATE" if isinstance(stmt, Update) else "DELETE"
     optimistic = _is_optimistic_lock_dml(stmt)
-    _add_dml_outcome_branches(state, verb, stmt.table, optimistic=optimistic)
+    if not probe_dml_match or optimistic:
+        _add_dml_outcome_branches(state, verb, stmt.table, optimistic=optimistic)
     if optimistic or state.shortcut_dml:
         return
     extra_sources = stmt.from_sources if isinstance(stmt, Update) else stmt.using_sources
@@ -181,6 +208,7 @@ def emit_update_delete_probes(
             subq_hook=_hook if render_subq is not None else None,
         )
         where_guard: str | None = None
+        where_raw_sql: str | None = None
         if stmt.where_preds:
             w_node = (
                 stmt.where_preds[0].node
@@ -193,7 +221,17 @@ def emit_update_delete_probes(
                 pred_kind=SqlBranchKind.WHERE_PREDICATE,
                 env=env,
             )
-            where_guard = f"({w.render_expr(w_node)}) IS TRUE"
+            where_raw_sql = w.render_expr(w_node)
+            where_guard = f"({where_raw_sql}) IS TRUE"
+        if probe_dml_match:
+            _emit_dml_match_probe_cte(
+                state,
+                parts,
+                verb=verb,
+                table=stmt.table,
+                from_sql=from_sql,
+                where_sql=where_raw_sql,
+            )
 
         _emit_dml_set_and_returning(stmt, returning_items, env, where_guard)
         if items:
@@ -328,13 +366,14 @@ def _build_conflict_checks(
 
 def _emit_on_conflict_part(
     stmt: Insert[object] | InsertMany[object] | InsertFromSelect[object],
-    src_cols: tuple[str, ...],
+    src_info: tuple[str, str, tuple[str, ...]],
     state: ProbeBuilderState,
     writer: SqlWriter,
     ins_ctx: NullContext,
     parts: list[ProbeCtePart],
     render_subq: SubqRenderer,
 ) -> None:
+    src_cte_name, dup_cte_name, src_cols = src_info
     oc = stmt.on_conflict
     if oc is None:
         return
@@ -352,9 +391,10 @@ def _emit_on_conflict_part(
     dup_exprs, exist_exprs = _build_conflict_checks(stmt.table, t_ref, valid_sets)
     parts.append(
         ProbeCtePart(
-            name="_cov_mdup_0",
+            name=dup_cte_name,
             sql=render_sql_template(
-                t"  SELECT s.*, ({SqlJoin(dup_exprs, ' OR ')}) AS _cov_dup\n  FROM _cov_msrc_0 AS s"
+                t"  SELECT s.*, ({SqlJoin(dup_exprs, ' OR ')}) AS _cov_dup\n"
+                t"  FROM {Sql(src_cte_name)} AS s"
             ),
             branch_indices=[],
         )
@@ -365,7 +405,7 @@ def _emit_on_conflict_part(
         f"{t_ident}.{quote_ident(c)} {lj_op} s.{quote_ident(c)}" for c in first_set
     )
     conflict_cond = f"(({' OR '.join(exist_exprs)}) OR (s._cov_dup) IS TRUE)"
-    from_sql = f"_cov_mdup_0 AS s\n  LEFT JOIN {t_ref} AS {t_ident} ON {lj_on}"
+    from_sql = f"{dup_cte_name} AS s\n  LEFT JOIN {t_ref} AS {t_ident} ON {lj_on}"
 
     frag = f"ON CONFLICT ({', '.join(oc.target_cols)})" if oc.target_cols else "ON CONFLICT"
     ins_outcome = Outcome(
@@ -445,11 +485,16 @@ def emit_insert_probes(
         state.query_emitter(stmt.from_select_query, state, writer, ctx, parts, render_subq)
     if stmt.on_conflict is None and not returning_items:
         return
+    hid = state.next_helper_id()
+    src_cte_name = f"_cov_msrc_{hid}"
+    dup_cte_name = f"_cov_mdup_{hid}"
     src_sql, src_cols = _insert_source_cte_sql(stmt, writer, render_subq)
-    parts.append(ProbeCtePart(name="_cov_msrc_0", sql=src_sql, branch_indices=[]))
+    parts.append(ProbeCtePart(name=src_cte_name, sql=src_sql, branch_indices=[]))
     tbl_name = str(stmt.table.__pg_meta__.table)
     ins_ctx = ctx.with_overrides(default_table=tbl_name, excluded_table=tbl_name)
-    _emit_on_conflict_part(stmt, src_cols, state, writer, ins_ctx, parts, render_subq)
+    _emit_on_conflict_part(
+        stmt, (src_cte_name, dup_cte_name, src_cols), state, writer, ins_ctx, parts, render_subq
+    )
 
     if returning_items:
         ret_items: list[ProbeItem] = []
@@ -468,10 +513,10 @@ def emit_insert_probes(
                 if (node := as_expr_node(item)) is not None:
                     extract_value_expr_branches(node, env=env)
             if ret_items:
-                parts.append(wrap_array_cte(len(parts), ret_items, "_cov_msrc_0 AS s"))
+                parts.append(wrap_array_cte(len(parts), ret_items, f"{src_cte_name} AS s"))
             _emit_dml_subqueries(
                 ret_subqs,
-                "_cov_msrc_0 AS s",
+                f"{src_cte_name} AS s",
                 state=state,
                 writer=w_ret,
                 ctx=ins_ctx,

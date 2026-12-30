@@ -101,25 +101,29 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
         .returning(Guest.guest_id),
     )
     skip_q = pgd.select(Task).where(Task.done.is_false()).for_update(skip_locked=True)
+    cov_skip = inspect_coverage(skip_q)
+    assert cov_skip.is_probeable is True
+    assert cov_skip.probe_sql is not None
+    assert "SKIP LOCKED" not in cov_skip.probe_sql
+    assert any("skip_locked" in n for n in cov_skip.probe_notes)
+
     skip_cases = [
         (
             pgd.with_(wcte, query=pgd.select(wcte).columns(wcte[Guest.guest_id])).allow_unprobeable(
                 reason="atomic bump"
             ),
-            "writable_cte",
+            "writable_cte: main query depends on bumped",
             "atomic bump",
         ),
-        (pgd.select_expr(pgd.func("uuidv7")), "volatile_function:uuidv7", None),
+        (
+            pgd.select(Guest).where(Guest.email == pgd.func("uuidv7").cast(str)),
+            "volatile_function:uuidv7",
+            None,
+        ),
         (
             pgd.select_expr(pgd.func("generate_series", 1, 3)),
             "set_returning_expr:generate_series",
             None,
-        ),
-        (skip_q, "skip_locked", None),
-        (
-            skip_q.allow_unprobeable(reason="worker queue claim"),
-            "skip_locked",
-            "worker queue claim",
         ),
     ]
     for stmt, reason, ack in skip_cases:
@@ -203,32 +207,34 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
     rand = pgd.func("random")
     skip_id = pgd.select(Guest).columns(Guest.guest_id).for_update(skip_locked=True)
     c = pgd.cte("locked_g", q_skip)
+    for skip_stmt in (
+        pgd.select(Booking).where(pgd.exists(q_skip)),
+        pgd.with_(c, query=pgd.select(c).columns(c[Guest.guest_id])),
+        pgd.merge(Guest).using(q_skip).on(Guest.guest_id).when_matched_delete(),
+        pgd.select(Dormitory).columns(
+            Dormitory.code,
+            pgd.subquery(
+                pgd.select(Room).columns(Room.room_id).for_update(skip_locked=True).limit(1)
+            ).alias("r"),
+        ),
+        pgd.select(Booking).where(pgd.in_subquery(Booking.primary_guest_id, skip_id)),
+    ):
+        cov = inspect_coverage(skip_stmt)
+        assert cov.is_probeable is True
+        assert any("skip_locked" in n for n in cov.probe_notes)
+        if cov.probe_sql is not None:
+            assert "SKIP LOCKED" not in cov.probe_sql
+
     cases = [
         (
             pgd.union_all(pgd.select(Guest).where(rand > 0.5), pgd.select(Guest)),
             "volatile_function:random",
         ),
-        (pgd.select(Booking).where(pgd.exists(q_skip)), "skip_locked"),
-        (pgd.with_(c, query=pgd.select(c).columns(c[Guest.guest_id])), "skip_locked"),
-        (pgd.merge(Guest).using(q_skip).on(Guest.guest_id).when_matched_delete(), "skip_locked"),
-        (
-            pgd.select(Dormitory).columns(
-                Dormitory.code,
-                pgd.subquery(
-                    pgd.select(Room).columns(Room.room_id).for_update(skip_locked=True).limit(1)
-                ).alias("r"),
-            ),
-            "skip_locked",
-        ),
-        (
-            pgd.select(Booking).where(pgd.in_subquery(Booking.primary_guest_id, skip_id)),
-            "skip_locked",
-        ),
         (
             pgd.update(Guest)
             .set(peanut_points=1)
             .where(Guest.guest_id == 1)
-            .returning(rand.alias("r")),
+            .returning(pgd.case((rand > 0.5, 1), else_=0).alias("r")),
             "volatile_function:random",
         ),
         (pgd.select(Guest).order_by(rand.asc()), "volatile_function:random"),
@@ -246,15 +252,16 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
             "volatile_function:random",
         ),
         (
-            pgd.select(Guest).columns(pgd.func("row_number").over(partition_by=[rand])),
-            "volatile_function:random",
-        ),
-        (
             pgd.with_(
-                pgd.cte("w", pgd.delete(Task).where(Task.task_id == 1).returning(Task.task_id)),
-                query=pgd.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1),
+                w := pgd.cte(
+                    "w", pgd.delete(Task).where(Task.task_id == 1).returning(Task.task_id)
+                ),
+                query=pgd.update(Guest)
+                .set(peanut_points=1)
+                .from_(w)
+                .where(Guest.guest_id == w.col("task_id", int)),
             ),
-            "writable_cte",
+            "writable_cte: main query depends on w",
         ),
     ]
     for stmt, expected in cases:

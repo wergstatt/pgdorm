@@ -158,12 +158,12 @@ def assert_sql_cov(
         )
         failures.append("\n".join(lines))
 
-    if fail_under > 0.0 and report.total_branches == 0:
+    if report.total_branches == 0:
         failures.append(
             f"Required SQL branch coverage >= {fail_under:.1f}%, "
             "but 0 coverable branches were observed."
         )
-    elif report.total_branches > 0 and report.coverage_pct < fail_under:
+    elif report.coverage_pct < fail_under:
         failures.append("\n".join(_format_missed_section(report, fail_under)))
 
     if failures:
