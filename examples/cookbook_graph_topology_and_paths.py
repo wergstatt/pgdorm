@@ -441,7 +441,10 @@ async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
 
 async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
     # Multi-source weighted Voronoi shortest paths from active pumps via tx.iterate_keyed().
-    async with pool.transaction() as tx:
+    # REPEATABLE READ keeps every iterate_keyed() round on one consistent database snapshot.
+    async with pool.transaction(
+        pgd.TxOptions(isolation=pgd.enums.IsolationLevel.REPEATABLE_READ)
+    ) as tx:
         async with tx.pipeline() as pipe:
             pipe.stage(SpEdge, [], pgd.StageOptions(analyze=False))
             sp_edge_cols = (SpEdge.src_id, SpEdge.dst_id, SpEdge.weight)
@@ -785,7 +788,9 @@ async def _solve_barrier_cut_sv(
 
 async def classify_manifold_branches(pool: pgd.Pool) -> None:
     # Cut the waterworks at every Manifold barrier and classify each branch in O(log V) rounds.
-    async with pool.transaction() as tx:
+    async with pool.transaction(
+        pgd.TxOptions(isolation=pgd.enums.IsolationLevel.REPEATABLE_READ)
+    ) as tx:
         rounds, branches = await _solve_barrier_cut_sv(
             tx, barrier_select=pgd.select(Manifold).columns(Manifold.pipe_junction_id)
         )
@@ -808,11 +813,15 @@ async def simulate_valve_shutoff_zones(pool: pgd.Pool, seeded: SeededWaterworks)
         .where(PressureReducer.in_service & (PressureReducer.inlet_bar >= 10))
         .columns(PressureReducer.inlet_pipe_junction_id)
     )
-    async with pool.transaction() as tx:
+    async with pool.transaction(
+        pgd.TxOptions(isolation=pgd.enums.IsolationLevel.REPEATABLE_READ)
+    ) as tx:
         _, base = await _solve_barrier_cut_sv(
             tx, barrier_select=high_pressure_barriers, include_reducers=True
         )
-    async with pool.transaction() as tx:
+    async with pool.transaction(
+        pgd.TxOptions(isolation=pgd.enums.IsolationLevel.REPEATABLE_READ)
+    ) as tx:
         _, shutoff = await _solve_barrier_cut_sv(
             tx,
             barrier_select=high_pressure_barriers,

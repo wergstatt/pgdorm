@@ -13,6 +13,9 @@ With `tx.iterate_keyed()`, `pgdorm` provides one general, PgBouncer-safe pure-SQ
 - **Shiloach-Vishkin barrier-cut connected components**: Strip edges touching barrier nodes (such as `Manifold`s or `PressureReducer` inlets) from the union-find edge set, run Hook + Pointer-Jumping rounds inside `tx.iterate_keyed()` (`O(log V)` rounds), and classify radial branches, rings, internal cycles, meshes, and dry islands in 1 SQL query.
 - **What-if valve shutoff simulation**: Filter out one `PipeValve` in the edge query and re-run the same userland solver inside a fresh transaction to verify how supply zones partition before closing a valve in production.
 
+> [!IMPORTANT]
+> **Use `IsolationLevel.REPEATABLE_READ` for consistent multi-round snapshots:** Unlike a single-statement SQL `WITH RECURSIVE ... USING KEY` query, `tx.iterate_keyed()` executes each fixpoint round as its own SQL statement. Under PostgreSQL's default `READ COMMITTED` isolation, concurrent commits between rounds can become visible mid-traversal and mix two database states. Wrap `tx.iterate_keyed()` in `pool.transaction(pgd.TxOptions(isolation=pgd.enums.IsolationLevel.REPEATABLE_READ))` whenever all rounds must read a single consistent snapshot.
+
 ---
 
 ## 1. Multi-source weighted Voronoi shortest paths

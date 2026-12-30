@@ -118,6 +118,9 @@ Raised by `Pool.update(...)` / `Pool.delete(...)` (and `Transaction` / `Pipeline
 
 Base exception for all errors returned by PostgreSQL over the v3 wire protocol, as well as wire-level version and feature gates (connecting to an unsupported PostgreSQL version or executing a feature that requires a newer PostgreSQL major version). For server `ErrorResponse` errors, exposes structured diagnostic fields (`sqlstate`, `message`, `detail`, `hint`, `constraint`, `table`, `column`).
 
+> [!WARNING]
+> **`secret=True` columns and `err.detail`:** `str(err)`, `repr(err)`, and Python tracebacks never expose bound parameters or `secret=True` values. However, PostgreSQL's raw server diagnostic field `err.detail` (for example `Failing row contains (...)` on `NOT NULL`, `CHECK`, or `UNIQUE` violations) contains server-formatted row text verbatim. Do not log `err.detail` unredacted for tables that declare `secret=True` columns.
+
 ### `IntegrityError` {#IntegrityError}
 
 <!-- dorm:sig pgdorm.errors:IntegrityError -->

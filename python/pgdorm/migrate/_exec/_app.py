@@ -73,6 +73,21 @@ class _HasReadOnly(Protocol):
     def read_only(self) -> object: ...
 
 
+@runtime_checkable
+class _HasSourceDir(Protocol):
+    source_dir: Path | None
+
+
+def _resolve_migrations_dir(
+    migrations: Sequence[Migration], migrations_dir: Path | None
+) -> Path | None:
+    if migrations_dir is not None:
+        return _validate_migrations_dir(migrations_dir)
+    if isinstance(migrations, _HasSourceDir):
+        return _validate_migrations_dir(migrations.source_dir)
+    return None
+
+
 def _resolve_registry_schemas(registry: object) -> tuple[str, ...]:
     if not isinstance(registry, _HasSchemas):
         return ()
@@ -188,7 +203,7 @@ class MigrationApp:
         ]
         self.extensions = tuple(dict.fromkeys(e for e in raw_exts if e))
         self.migrations = validated_migs
-        self.migrations_dir = _validate_migrations_dir(migrations_dir)
+        self.migrations_dir = _resolve_migrations_dir(migrations, migrations_dir)
 
         explicit_schemas = (
             *schemas,

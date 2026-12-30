@@ -27,6 +27,7 @@ from pgdorm.migrate._cli._format import (
     format_drift,
     format_history,
     format_plan,
+    format_plan_hazards,
     format_record_dict,
 )
 from pgdorm.migrate._cli._types import (
@@ -295,6 +296,8 @@ async def _handle_render_online(
             "Warning: omitted after_snapshot_hash because PostgreSQL could not "
             "canonicalize all tables.\n"
         )
+    if hazards_text := format_plan_hazards(plan):
+        sys.stderr.write(f"{hazards_text}\n")
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if target_dir is not None:
         out_file = await asyncio.to_thread(write_migration_file, target_dir, plan.slug, rendered)

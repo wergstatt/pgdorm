@@ -313,6 +313,40 @@ def _normalize_col_rename_specs(
     return out
 
 
+def _has_new_model_collision_in_ops(
+    ops: Sequence[PlanOp],
+    spec: tuple[str, str | None, str, str],
+    schema: str,
+    current: SchemaSnapshot | None,
+) -> bool:
+    if current is None:
+        return False
+    _, sp_sch, sp_old, sp_new = spec
+    cur_map = _snap_table_map(current)
+    has_old_in_cur = any(
+        (sp_sch is None or sch == sp_sch) and name == sp_old for sch, name in cur_map
+    )
+    has_drop_old = any(
+        isinstance(op, DropTable) and _matches_drop_table(op, sp_sch, sp_old, schema) for op in ops
+    )
+    has_create_new = any(
+        isinstance(op, CreateTable)
+        and op.table.name == sp_new
+        and (sp_sch is None or (op.table.schema or schema) == sp_sch)
+        for op in ops
+    )
+    return has_old_in_cur and not has_drop_old and has_create_new
+
+
+def _rename_table_collision_msg(raw: str, sp_old: str, sp_new: str) -> str:
+    return (
+        f"Cannot apply --rename-table '{raw}': table '{sp_old}' still exists in the target models "
+        f"(a new model took over the old table name '{sp_old}'), so no DropTable('{sp_old}') was "
+        f"planned. Split this into two migrations: first rename '{sp_old}' to '{sp_new}', then "
+        f"introduce the new '{sp_old}' table."
+    )
+
+
 def apply_rename_overrides(
     ops: Sequence[PlanOp],
     renames: Sequence[str | tuple[str, str, str]] = (),
@@ -335,6 +369,8 @@ def apply_rename_overrides(
     for tspec in [(s, *_parse_tbl_rename_spec(s)) for s in rename_tables]:
         if (rt := _apply_tbl_rename_spec(ops, tspec, schema, consumed)) is not None:
             emitted.append(rt)
+        elif _has_new_model_collision_in_ops(ops, tspec, schema, current):
+            raise ValueError(_rename_table_collision_msg(tspec[0], tspec[2], tspec[3]))
         else:
             unmatched.append(f"--rename-table '{tspec[0]}'")
     if unmatched:
@@ -364,6 +400,24 @@ def _snap_table_map(snap: SchemaSnapshot) -> dict[tuple[str, str], TableSnapshot
         (tbl.schema or (k.split(".", 1)[0] if "." in k else snap.schema), tbl.name): tbl
         for k, tbl in snap.tables.items()
     }
+
+
+def _has_snapshot_rename_collision(
+    cur_map: Mapping[tuple[str, str], TableSnapshot],
+    des_map: Mapping[tuple[str, str], TableSnapshot],
+    all_schemas: Sequence[str],
+    sp_sch: str | None,
+    sp_old: str,
+    sp_new: str,
+) -> bool:
+    return any(
+        (sp_sch is None or sch == sp_sch)
+        and (sch, sp_old) in cur_map
+        and (sch, sp_old) in des_map
+        and (sch, sp_new) in des_map
+        and (sch, sp_new) not in cur_map
+        for sch in all_schemas
+    )
 
 
 def _resolve_table_rename_ops(
@@ -396,6 +450,10 @@ def _resolve_table_rename_ops(
                 f"qualify as <schema>.{sp_old}={sp_new}"
             )
         if not cands:
+            if _has_snapshot_rename_collision(
+                cur_map, des_map, all_schemas, sp_sch, sp_old, sp_new
+            ):
+                raise ValueError(_rename_table_collision_msg(raw, sp_old, sp_new))
             unmatched.append(f"--rename-table '{raw}'")
             continue
         sch = cands[0]

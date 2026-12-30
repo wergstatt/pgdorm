@@ -40,7 +40,7 @@ Async PostgreSQL connection pool built on `psycopg` and `libpq 18+` with 1-RTT `
 <!-- dorm:sig pgdorm.typing:ReadPool -->
 <!-- /dorm:sig -->
 
-Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (type checkers reject `Insert`, `Update`, `Delete`, and `Merge`).
+Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (type checkers reject `Insert`, `Update`, `Delete`, and `Merge`). Import `ReadPool` (along with `ReadPipeline` and `ReadTransaction`) from `pgdorm.typing` when annotating read-only helper functions (`from pgdorm.typing import ReadPool, ReadPipeline, ReadTransaction`).
 
 ### `ScopedPool` {#ScopedPool}
 
@@ -130,7 +130,7 @@ Immutable ephemeral staging configuration (`index_on=()`, `analyze=True`, `by_na
 
 Active read-write transaction context returned by `async with pool.transaction() as tx:`. Fuses lazy `BEGIN`, `local_settings` (`set_config(..., true)`), and `COMMIT` into minimal round-trips. Enforces `max_savepoints` (`SubtransactionLimitError`). Concurrent awaits on the same `Transaction` (for example via `asyncio.gather(tx.all(q1), tx.all(q2))`) are serialized safely over the underlying connection rather than running in parallel; use `tx.pipeline()` to execute multiple statements in a single round-trip.
 
-- **`tx.iterate_keyed(state_table, *, seed=..., step=..., max_rounds=64)`**: Executes pure-SQL keyed fixpoint recursion (`USING KEY` semantics) inside a keyed `pg_temp` table (`temp=pgd.enums.OnCommit.DROP` with at least one `pgd.pk()` column). Runs fused 1-RTT pipeline rounds until every DML statement targeting `state_table` reports `rows_affected == 0`, returning a `KeyedFixpointResult`. Under `PoolMode.TRANSACTION` (PgBouncer), `state_table` must use `temp=pgd.enums.OnCommit.DROP` (rejects `OnCommit.DELETE_ROWS` with `QueryBuildError`). Re-running with a non-`None` `seed` in the same transaction resets `state_table` automatically; pass `seed=None` to continue from pre-staged rows. Raises `QueryBuildError` if convergence is not reached within `max_rounds`. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
+- **`tx.iterate_keyed(state_table, *, seed=..., step=..., max_rounds=64)`**: Executes pure-SQL keyed fixpoint recursion (`USING KEY` semantics) inside a keyed `pg_temp` table (`temp=pgd.enums.OnCommit.DROP` with at least one `pgd.pk()` column). Runs fused 1-RTT pipeline rounds until every DML statement targeting `state_table` reports `rows_affected == 0`, returning a `KeyedFixpointResult`. Because each round runs as a separate SQL statement (unlike a single-statement `WITH RECURSIVE ... USING KEY`), PostgreSQL's default `READ COMMITTED` isolation takes a fresh MVCC snapshot on every round — wrap `tx.iterate_keyed(...)` in `pool.transaction(pgd.TxOptions(isolation=pgd.enums.IsolationLevel.REPEATABLE_READ))` when concurrent writers exist and all rounds must observe one consistent database state. Under `PoolMode.TRANSACTION` (PgBouncer), `state_table` must use `temp=pgd.enums.OnCommit.DROP` (rejects `OnCommit.DELETE_ROWS` with `QueryBuildError`). Re-running with a non-`None` `seed` in the same transaction resets `state_table` automatically; pass `seed=None` to continue from pre-staged rows. Raises `QueryBuildError` if convergence is not reached within `max_rounds`. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md) and [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
 
 ### `KeyedFixpointResult` {#KeyedFixpointResult}
 
@@ -165,7 +165,7 @@ PostgreSQL table lock mode passed to `Transaction.lock(...)` and `Pipeline.lock(
 <!-- dorm:sig pgdorm.typing:Pipeline -->
 <!-- /dorm:sig -->
 
-Batches multiple statements into a single PostgreSQL v3 `Sync` flush (1 RTT). Statements queued via `pipe.add(...)` resolve when the `async with pool.pipeline() as pipe:` block exits. See [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md).
+Batches multiple statements into a single PostgreSQL v3 `Sync` flush (1 RTT). Statements queued via `pipe.add(...)` resolve when the `async with pool.pipeline() as pipe:` block exits. For read-only pipelines returned by `ReadPool.pipeline()` or `ReadTransaction.pipeline()`, annotate parameters with `from pgdorm.typing import ReadPipeline`. See [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md).
 
 ### `PipeHandle` {#PipeHandle}
 

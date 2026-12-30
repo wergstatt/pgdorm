@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from pgdorm.migrate._catalog import MigrationError, MigrationPlan, snapshot_from_tables
-from pgdorm.migrate._cli._format import format_pg_error
+from pgdorm.migrate._cli._format import format_pg_error, format_plan_hazards
 from pgdorm.migrate._cli._init import scaffold_project
 from pgdorm.migrate._cli._online import (
     connect_pool,
@@ -201,6 +201,8 @@ async def _handle_render_offline(
             file=sys.stderr,
         )
         return 2
+    if hazards_text := format_plan_hazards(plan):
+        print(hazards_text, file=sys.stderr)
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if target_dir is not None:
         out_file = await asyncio.to_thread(write_migration_file, target_dir, plan.slug, rendered)

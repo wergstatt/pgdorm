@@ -43,7 +43,8 @@ Never force host applications to hand your library a raw DSN and spin up a secon
 
 | Protocol / Type | Accepts | Use When |
 | :--- | :--- | :--- |
-| `ReadPool` | `Pool`, `Transaction` (read-only surface) | Read-only queries (`select`, `all`, `one`, `one_or_none`, `first`) |
+| `ReadPool` | `Pool`, `Transaction` (read-only surface) | Read-only queries (`select`, `all`, `one`, `one_or_none`, `first`) — `from pgdorm.typing import ReadPool` |
+| `ReadPipeline` | `ReadPool.pipeline()`, `ReadTransaction.pipeline()` | Batching read-only statements in 1 RTT — `from pgdorm.typing import ReadPipeline` |
 | `Pool` | Top-level connection pool | Library manages its own transactions or pipelines |
 | `ReadTransaction` | Active read-only transaction | Consistent multi-query reads inside caller's snapshot |
 | `Transaction` | Active read/write transaction | Library mutations must commit/rollback atomically with caller's work |

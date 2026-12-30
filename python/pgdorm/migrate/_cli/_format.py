@@ -40,6 +40,11 @@ class DoctorCheckItem:
     detail: str
 
 
+def format_plan_hazards(plan: MigrationPlan) -> str:
+    """Format plan hazards as lines suitable for `stderr` during `migration render`."""
+    return "\n".join(f"HAZARD [{h.level.label}] {h.code}: {h.message}" for h in plan.hazards)
+
+
 def format_plan(plan: MigrationPlan, *, as_json: bool = False) -> str:
     """Format a compiled `MigrationPlan` as human-readable text or JSON."""
     if as_json:

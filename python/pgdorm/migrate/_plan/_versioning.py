@@ -10,7 +10,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import Protocol, overload, runtime_checkable
+from typing import Protocol, Self, overload, runtime_checkable
 from uuid import UUID
 
 from pgdorm.migrate._catalog import HasOpKind, HistoryDivergenceError, to_json_value
@@ -278,7 +278,18 @@ def _load_migrations_from_file(
     return _collect_module_migrations(mod, path, seen)
 
 
-def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
+class _DiscoveredMigrations(tuple[Migration, ...]):  # noqa: SLOT001
+    """Tuple of discovered migrations remembering its source directory."""
+
+    source_dir: Path | None
+
+    def __new__(cls, items: Sequence[Migration], *, source_dir: Path | None = None) -> Self:
+        obj = super().__new__(cls, items)
+        obj.source_dir = source_dir
+        return obj
+
+
+def _discover_from_package(pkg_name: str) -> tuple[list[DiscoveredMigrationFile], Path | None]:
     import importlib  # noqa: PLC0415
     import pkgutil  # noqa: PLC0415
 
@@ -286,15 +297,17 @@ def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
     pkg_paths = getattr(mod, "__path__", None)
     if pkg_paths is None:
         raise ValueError(f"Module '{pkg_name}' is not a package")
+    path_list = list(pkg_paths)
+    source_dir = Path(path_list[0]) if path_list else None
     found: list[DiscoveredMigrationFile] = []
     seen_ids: set[int] = set()
-    for mod_info in sorted(pkgutil.iter_modules(pkg_paths), key=lambda m: m.name):
+    for mod_info in sorted(pkgutil.iter_modules(path_list), key=lambda m: m.name):
         if not mod_info.name.startswith("_"):
             sub = importlib.import_module(f"{pkg_name}.{mod_info.name}")
             found.extend(
                 _collect_module_migrations(sub, Path(sub.__file__ or mod_info.name), seen_ids)
             )
-    return found
+    return found, source_dir
 
 
 @overload
@@ -314,7 +327,7 @@ def discover_migration_files(
     if (directory is None) == (package is None):
         raise ValueError("Specify exactly one of directory (Path) or package= (str)")
     if package is not None:
-        found = _discover_from_package(package)
+        found, _ = _discover_from_package(package)
     else:
         assert directory is not None
         if not isinstance(directory, Path):
@@ -355,11 +368,14 @@ def discover_migrations(
     if package is not None:
         if directory is not None:
             raise ValueError("Specify exactly one of directory (Path) or package= (str)")
-        discovered = discover_migration_files(package=package)
+        found, source_dir = _discover_from_package(package)
+        found.sort(key=lambda item: (item.migration.version, item.path.name, item.var_name))
+        discovered = tuple(found)
     elif directory is not None:
         discovered = discover_migration_files(directory)
+        source_dir = directory
     else:
         raise ValueError("Specify exactly one of directory (Path) or package= (str)")
-    migs = tuple(item.migration for item in discovered)
+    migs = _DiscoveredMigrations([item.migration for item in discovered], source_dir=source_dir)
     verify_migration_chain(migs, check_hashes=verify_chain)
     return migs

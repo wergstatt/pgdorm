@@ -309,7 +309,7 @@ For per-request round-trip budgets and tests, `async with pool.trace() as tr:` i
 
 ## 3. Read-Replica Routing (`Pool` + `ReadPool`)
 
-Route writes through `pgd.Pool` and read-only endpoints through a dedicated `pgt.ReadPool` pointed at your read replica. `ReadPool` enforces read-only queries at **both** static type-check time and the PostgreSQL wire layer (`BEGIN READ ONLY`):
+Route writes through `pgd.Pool` and read-only endpoints through a dedicated `pgt.ReadPool` (imported via `import pgdorm.typing as pgt` or `from pgdorm.typing import ReadPool, ReadPipeline`) pointed at your read replica. `ReadPool` enforces read-only queries at **both** static type-check time and the PostgreSQL wire layer (`BEGIN READ ONLY`):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_read_replica -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_read_replica"

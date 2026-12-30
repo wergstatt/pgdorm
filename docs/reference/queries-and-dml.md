@@ -114,7 +114,7 @@ Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM` (tables, `Table.
 <!-- dorm:sig pgdorm.typing:Assign -->
 <!-- /dorm:sig -->
 
-Column assignment pair constructed with `pgt.Assign(column=..., value=...)` and passed to `Update.set(...)` or `Insert.on_conflict_do_update(assignments=(...))`.
+Column assignment pair constructed with `pgt.Assign(col=..., value=...)` and passed to `Update.set(...)` or `Insert.on_conflict_do_update(assignments=(...))`.
 
 ### `delete` {#delete}
 

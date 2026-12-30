@@ -253,6 +253,9 @@ async def scoped_pool_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> Non
 ```
 <!-- /dorm:code -->
 
+> [!NOTE]
+> **`pgd.policy_of(...)` and data-modifying CTEs (`WITH ... AS (INSERT ...)`):** PostgreSQL executes every sub-statement in a single `WITH` query against the same pre-statement snapshot. If one writable CTE inserts a parent row and a child row whose `WITH CHECK` policy uses `pgd.policy_of(Parent)` (an `EXISTS` check on the parent table), the child policy cannot see the newly inserted parent row and PostgreSQL rejects the insert with `42501`. Instead, execute the parent and child `INSERT`s as separate pipelined statements inside one transaction (`async with tx.pipeline(commit=True) as pipe:`) so each statement sees the previous statement's command ID in 1 RTT.
+
 <!-- dorm:code rbac_and_rls#typed_role_read_pipeline -->
 ```python title="examples/rbac_and_rls.py · typed_role_read_pipeline" hl_lines="30"
 async def typed_role_read_pipeline(pool: pgd.Pool) -> None:

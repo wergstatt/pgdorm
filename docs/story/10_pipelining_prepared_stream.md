@@ -171,7 +171,7 @@ async def prepared_readonly_and_streaming(pool: pgd.Pool) -> None:
 **What just happened**
 
 - `FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org")` skips per-request AST construction and SQL compilation completely — only the bound parameter changes. For typed `pgd.param()` placeholders, prepared DML pipelines, and PgBouncer transaction-pooler hygiene, see the dedicated [Prepared Queries Guide](../guide/prepared-queries.md).
-- `pool.read_only()` returns a `ReadPool` that enforces `BEGIN READ ONLY` at both the type level (write queries won't typecheck) and the wire layer, fused into **1 RTT**.
+- `pool.read_only()` returns a `ReadPool` that enforces `BEGIN READ ONLY` at both the type level (write queries won't typecheck) and the wire layer, fused into **1 RTT**. When annotating functions that accept read-only pools or pipelines, import `from pgdorm.typing import ReadPool, ReadPipeline, ReadTransaction`.
 - `ro.stream(..., batch_size=5)` yields **batches (`list[Room]`)**, not individual rows — fetching 5 rows at a time from a server-side PostgreSQL portal (`[5, 5, 2]` for 12 rooms). Breaking out early cleanly closes the portal without leaving the connection dirty. Inside a `pool.transaction()`, running another statement on the same `tx` while still iterating `tx.stream(...)` raises `pgd.errors.StreamInterruptedError` on the next batch so partial batch jobs fail fast and roll back — to update rows while reading, stream on `pool.stream(...)` and write via a second connection (or paginate in batches with keyset `.seek_after(...)`).
 
 > [!TIP]
