@@ -17,6 +17,8 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _INTEGRATION_PREFIXES: tuple[str, ...] = ("tests/integration/", "tests/docs/")
 _NATIVE_PG_BINARIES: frozenset[str] = frozenset({"cp", "initdb", "pg_ctl", "postgres", "psql"})
 _NATIVE_PG_MODULE_SUFFIX = "pgdorm/testing/_native_pg.py"
+_DOCKER_CRED_PREFIX = "docker-credential-"
+_DOCKER_SDK_MARKERS: tuple[str, ...] = ("/docker/credentials/", "/docker/auth.py")
 
 
 @dataclass(kw_only=True, slots=True)
@@ -70,6 +72,17 @@ def _called_from_native_pg_provider() -> bool:
     return False
 
 
+def _called_from_docker_sdk() -> bool:
+    """Return True when the active stack spawns a Docker credential helper from `docker-py`."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        filename = Path(frame.f_code.co_filename).as_posix()
+        if any(marker in filename for marker in _DOCKER_SDK_MARKERS):
+            return True
+        frame = frame.f_back
+    return False
+
+
 def _is_permitted_binary(resolved: Path, relpath: str) -> bool:
     resolved_abs = resolved.resolve()
     sys_exec = Path(sys.executable)
@@ -84,10 +97,11 @@ def _is_permitted_binary(resolved: Path, relpath: str) -> bool:
     if resolved.name in _NATIVE_PG_BINARIES and _called_from_native_pg_provider():
         return True
     if relpath.startswith(_INTEGRATION_PREFIXES):
-        if resolved.name == "openssl":
-            return True
-        if resolved.name == "psql" and not os.environ.get("PGDORM_TEST_CONTAINER_ID"):
-            return True
+        return (
+            resolved.name == "openssl"
+            or (resolved.name == "psql" and not os.environ.get("PGDORM_TEST_CONTAINER_ID"))
+            or (resolved.name.startswith(_DOCKER_CRED_PREFIX) and _called_from_docker_sdk())
+        )
     return False
 
 

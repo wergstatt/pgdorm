@@ -78,7 +78,10 @@ def _merge_source_cte(
             render_sql_template(t"  SELECT * FROM {Sql(quote_ident(mapped))} AS _ms"),
             tuple(stmt.source._projected_cols.keys()),
         )
-    assert stmt.source is not None and is_concrete_table(stmt.source)
+    if stmt.source is None or not is_concrete_table(stmt.source):
+        raise TypeError(
+            f"Unsupported MERGE source for coverage probe: {type(stmt.source).__name__}"
+        )
     src_tbl = unwrap_table_cls(stmt.source)
     src_cols = tuple(src_tbl.__pg_meta__.columns.keys())
     tbl_ref = writer.format_table_ref(src_tbl)

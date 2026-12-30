@@ -450,3 +450,64 @@ def test_hermetic_subprocess_guard_blocks_host_binary() -> None:
         subprocess.run([host_sh, "-c", "exit 0"], check=False)
     with pytest.raises(RuntimeError, match="CI container hermeticity violation"):
         check_subprocess_event(None, ["/usr/bin/git", "--version"], "tests/unit/test_sample.py")
+    with pytest.raises(RuntimeError, match="CI container hermeticity violation"):
+        check_subprocess_event(
+            None,
+            ["/usr/local/bin/docker-credential-desktop", "get"],
+            "tests/integration/runtime/cloud/test_cloud_tls.py",
+        )
+
+
+def test_pre_commit_python_hooks_cover_pyi_stubs() -> None:
+    """Python lint/typecheck pre-commit hooks must trigger on `.pyi` stub edits too."""
+    import yaml
+
+    cfg = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    hooks = {h["id"]: h for repo in cfg["repos"] for h in repo["hooks"]}
+    for hook_id in (
+        "ruff-check",
+        "ruff-format",
+        "ty-check",
+        "pyright-check",
+        "mypy-check",
+        "repo-lint",
+    ):
+        assert hooks[hook_id].get("types_or") == ["python", "pyi"], (
+            f"Pre-commit hook {hook_id!r} must set types_or: [python, pyi] so stub changes run it"
+        )
+
+
+def test_pyi_stubs_all_match_runtime_modules() -> None:
+    """Every `.pyi` stub with `__all__` must export the exact same public symbols as its `.py`."""
+    import ast
+
+    for pyi_path in sorted((REPO_ROOT / "python" / "pgdorm").rglob("*.pyi")):
+        py_path = pyi_path.with_suffix(".py")
+        if not py_path.is_file():
+            continue
+        stub_tree = ast.parse(pyi_path.read_text(encoding="utf-8"))
+        mod_tree = ast.parse(py_path.read_text(encoding="utf-8"))
+
+        def _extract_all(tree: ast.Module) -> set[str] | None:
+            for node in tree.body:
+                if (
+                    isinstance(node, ast.Assign)
+                    and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id == "__all__"
+                    and isinstance(node.value, (ast.List, ast.Tuple))
+                ):
+                    return {
+                        elt.value
+                        for elt in node.value.elts
+                        if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                    }
+            return None
+
+        stub_all = _extract_all(stub_tree)
+        mod_all = _extract_all(mod_tree)
+        if stub_all is not None and mod_all is not None:
+            assert stub_all == mod_all, (
+                f"{pyi_path.relative_to(REPO_ROOT)} __all__ drifted from {py_path.name}: "
+                f"missing={sorted(mod_all - stub_all)}, extra={sorted(stub_all - mod_all)}"
+            )

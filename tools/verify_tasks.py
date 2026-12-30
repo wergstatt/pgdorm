@@ -104,7 +104,14 @@ def _fast_tasks() -> list[TaskSpec]:
         ),
         TaskSpec(
             name="mypy-check",
-            cmd=(*uv, "mypy", "--strict", "examples", "tests/typing/test_pyright_surface.py"),
+            cmd=(
+                *uv,
+                "mypy",
+                "--strict",
+                "--no-incremental",
+                "examples",
+                "tests/typing/test_pyright_surface.py",
+            ),
         ),
         TaskSpec(name="repo-hygiene", cmd=(*uv, "python", "tools/repo_hygiene.py")),
         TaskSpec(name="repo-lint", cmd=(*uv, "python", "tools/repo_lint.py")),

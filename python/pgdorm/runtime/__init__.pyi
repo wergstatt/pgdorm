@@ -105,6 +105,9 @@ from pgdorm.runtime._primitives import (
     KeyedFixpointResult as KeyedFixpointResult,
 )
 from pgdorm.runtime._primitives import (
+    ListenGap as ListenGap,
+)
+from pgdorm.runtime._primitives import (
     LocalSettings as LocalSettings,
 )
 from pgdorm.runtime._primitives import (
@@ -285,6 +288,7 @@ __all__ = [
     "IntegrityError",
     "KeyedFixpointPlan",
     "KeyedFixpointResult",
+    "ListenGap",
     "Listener",
     "LocalSettings",
     "LockNotAvailableError",

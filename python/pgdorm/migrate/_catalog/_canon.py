@@ -587,7 +587,7 @@ def _check_existing_canon_failures(
         )
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _CanonBatchState:
     has_trgm: bool
     missing_exts: tuple[str, ...]

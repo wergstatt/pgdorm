@@ -9,35 +9,35 @@ repos:
         entry: uv run --no-sync ruff check python tests examples tools bench
         language: system
         pass_filenames: false
-        types: [python]
+        types_or: [python, pyi]
 
       - id: ruff-format
         name: ruff format --check
         entry: uv run --no-sync ruff format --check python tests examples tools bench
         language: system
         pass_filenames: false
-        types: [python]
+        types_or: [python, pyi]
 
       - id: ty-check
         name: ty typecheck (strict unused-ignore-comment)
         entry: uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/_cli.py bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_tradeoffs.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py
         language: system
         pass_filenames: false
-        types: [python]
+        types_or: [python, pyi]
 
       - id: pyright-check
         name: pyright surface check (basedpyright)
         entry: uv run --no-sync basedpyright examples tests/typing/test_pyright_surface.py
         language: system
         pass_filenames: false
-        types: [python]
+        types_or: [python, pyi]
 
       - id: mypy-check
         name: mypy strict surface check
-        entry: uv run --no-sync mypy --strict examples tests/typing/test_pyright_surface.py
+        entry: uv run --no-sync mypy --strict --no-incremental examples tests/typing/test_pyright_surface.py
         language: system
         pass_filenames: false
-        types: [python]
+        types_or: [python, pyi]
 
       - id: repo-hygiene
         name: repo hygiene (file-type allowlist, size caps & SVG check)
@@ -51,7 +51,7 @@ repos:
         entry: uv run --no-sync python tools/repo_lint.py
         language: system
         pass_filenames: false
-        types: [python]
+        types_or: [python, pyi]
 
       - id: lockfiles-sync
         name: lockfiles in sync & prebuilt CI wheels (uv.lock)
