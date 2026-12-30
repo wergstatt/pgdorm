@@ -199,17 +199,28 @@ Typed PostgreSQL `LISTEN`/`NOTIFY` channel descriptor binding a validated channe
 <!-- dorm:sig pgdorm.typing:Listener -->
 <!-- /dorm:sig -->
 
-Dedicated PostgreSQL `LISTEN` session returned by `async with pool.listen(...) as listener:`.
+Dedicated PostgreSQL `LISTEN` session returned by `async with pool.listen(...) as listener:`. On initial subscribe and after every reconnect, `Listener` pipelines `SELECT pg_backend_pid()` in the same 1-RTT burst as `LISTEN` and compares it against the connection handshake's `BackendKeyData` PID; if they differ (the standard signature of PgBouncer transaction pooling), it closes the connection immediately and raises `RuntimeError` pointing to `DualPool`. (Poolers that happen to forward the real backend PID cannot be distinguished by PID alone, so configure `pool_mode=PoolMode.TRANSACTION` or `DualPool` explicitly in production.)
 
 ### `Notification` {#Notification}
 
 <!-- dorm:sig pgdorm.typing:Notification -->
 <!-- /dorm:sig -->
 
-Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener`.
+Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener` alongside `ListenGap`.
 
-> [!NOTE]
-> **Reconnect semantics (`Notification.reconnected`):** PostgreSQL `LISTEN`/`NOTIFY` is not durable across dropped connections. When `Listener` reconnects automatically, notifications published during the disconnect window may have been missed; `reconnected=True` is delivered on the **next** notification that arrives after reconnect. On quiet channels no notification arrives to carry that flag, so consumers must pair `LISTEN`/`NOTIFY` with periodic state reconciliation (for example, `listener.recv(timeout=...)` followed by re-querying durable tables).
+### `ListenGap` {#ListenGap}
+
+<!-- dorm:sig pgdorm:ListenGap -->
+<!-- /dorm:sig -->
+
+Marker yielded immediately after an `auto_reconnect=True` listener reconnects and re-subscribes to its channels, before any subsequent `Notification`.
+
+> [!IMPORTANT]
+> **Reliable `LISTEN`/`NOTIFY` pattern:**
+> 1. Open `async with pool.listen(channel, auto_reconnect=True) as listener:` **first** (`LISTEN` is active before reading state).
+> 2. Read the current durable state from your tables.
+> 3. Consume `async for event in listener:` (or `await listener.recv(timeout=...)`): on `isinstance(event, pgd.ListenGap)`, re-read the durable state from your tables because PostgreSQL does not buffer `NOTIFY` during a disconnect; on `Notification`, apply the incremental update.
+> 4. With `auto_reconnect=False` (the default), a lost connection raises `pgd.errors.WireTransportError` in both `recv()` and `async for` (`None` from `recv(timeout=...)` strictly means timeout, and `async for` ends normally only after `close()`).
 
 ---
 

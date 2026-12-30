@@ -17,6 +17,8 @@ from pgdorm.runtime._primitives import (
     DoctorCheck,
     DoctorReport,
     WireStmt,
+    backend_pid_wire_stmt,
+    extract_live_backend_pid,
     min_postgres_version,
 )
 
@@ -50,13 +52,14 @@ async def _probe_pooler_mode(pool: ReadPool) -> DoctorCheck:
                 status=CheckStatus.SKIP,
                 detail="Server handshake omitted BackendKeyData; pooler mode probe skipped",
             )
-        pid_wire = compiled_to_wire(
-            compile_statement(select_expr(func("pg_backend_pid", returns=int))), silent=True
-        )
-        res = (await conn.execute_batch([pid_wire]))[0]
-        row0 = res.rows[0]
-        raw_pid = row0[0] if isinstance(row0, tuple) else row0
-        live_pid = int(str(raw_pid))
+        res = (await conn.execute_batch([backend_pid_wire_stmt()]))[0]
+        live_pid = extract_live_backend_pid(res)
+        if live_pid is None:
+            return DoctorCheck(
+                name="pooler_mode",
+                status=CheckStatus.SKIP,
+                detail="pg_backend_pid() returned no row; pooler mode probe skipped",
+            )
     finally:
         pool._engine.release(conn)
     if live_pid == handshake_pid:

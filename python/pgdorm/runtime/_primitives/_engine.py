@@ -569,7 +569,10 @@ class PoolEngine:
     ) -> RawListener:
         self._check_fork_guard()
         if self._pool_mode is PoolMode.TRANSACTION:
-            raise RuntimeError("LISTEN requires pool_mode='direct'")
+            raise RuntimeError(
+                "LISTEN requires pool_mode='direct'; "
+                "use DualPool(tx_dsn, direct_dsn) to route LISTEN onto a direct connection."
+            )
         conn = await self._open_raw_connection()
         listener = RawListener(
             conn,

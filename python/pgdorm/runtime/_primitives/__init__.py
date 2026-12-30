@@ -19,6 +19,12 @@ from pgdorm.runtime._primitives._driver_conn import PgConnOptions as PgConnOptio
 from pgdorm.runtime._primitives._driver_conn import build_connect_conninfo as build_connect_conninfo
 from pgdorm.runtime._primitives._driver_conn import merge_startup_options as merge_startup_options
 from pgdorm.runtime._primitives._driver_listener import RawListener as RawListener
+from pgdorm.runtime._primitives._driver_listener import (
+    backend_pid_wire_stmt as backend_pid_wire_stmt,
+)
+from pgdorm.runtime._primitives._driver_listener import (
+    extract_live_backend_pid as extract_live_backend_pid,
+)
 from pgdorm.runtime._primitives._driver_stream import stream_query_batches as stream_query_batches
 from pgdorm.runtime._primitives._engine import PoolEngine as PoolEngine
 from pgdorm.runtime._primitives._engine import format_search_path as format_search_path

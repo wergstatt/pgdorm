@@ -3,11 +3,69 @@
 import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
+from functools import lru_cache
 
+from pgdorm.model import func
+from pgdorm.query import select_expr
+from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._primitives._driver_conn import PgConnection
 from pgdorm.runtime._primitives._errors import WireTransportError, translate_wire_error
 from pgdorm.runtime._primitives._listen import ListenGap
-from pgdorm.runtime._primitives._wire_types import RawNotification, WireStmt
+from pgdorm.runtime._primitives._wire_types import RawNotification, WireStmt, WireStmtResult
+
+
+class _ListenPoolerModeError(RuntimeError):
+    """Non-retryable RuntimeError raised when LISTEN detects a transaction pooler."""
+
+
+@lru_cache(maxsize=1)
+def backend_pid_wire_stmt() -> WireStmt:
+    """Return the cached silent `SELECT pg_backend_pid()` wire statement."""
+    compiled = compile_statement(select_expr(func("pg_backend_pid", returns=int)))
+    return WireStmt(
+        sql=compiled.sql,
+        params=compiled.params,
+        param_oids=compiled.param_oids,
+        param_types=compiled.param_types,
+        cacheable=False,
+        silent=True,
+    )
+
+
+def extract_live_backend_pid(res: WireStmtResult) -> int | None:
+    """Extract integer PID from a `backend_pid_wire_stmt()` result, or None if absent."""
+    if not res.rows:
+        return None
+    row0 = res.rows[0]
+    raw_pid = row0[0] if isinstance(row0, tuple) else row0
+    return int(str(raw_pid)) if raw_pid is not None else None
+
+
+def _check_direct_listen_pid(handshake_pid: int, res: WireStmtResult) -> None:
+    live_pid = extract_live_backend_pid(res)
+    if live_pid is not None and live_pid != handshake_pid:
+        raise _ListenPoolerModeError(
+            "LISTEN requires pool_mode='direct' "
+            f"(detected transaction pooler: handshake pid={handshake_pid} != "
+            f"live pg_backend_pid()={live_pid}); "
+            "use pgd.DualPool(tx_dsn, direct_dsn) to route LISTEN onto a direct connection."
+        )
+
+
+async def _subscribe_and_verify_direct(conn: PgConnection, channels: list[str]) -> None:
+    handshake_pid = conn.handshake.backend_pid
+    check_pid = handshake_pid != 0
+    stmts: list[WireStmt] = []
+    if check_pid:
+        stmts.append(backend_pid_wire_stmt())
+    stmts.extend(
+        WireStmt(sql=f"LISTEN {_quote_channel_ident(ch)}", cacheable=False) for ch in channels
+    )
+    if not stmts:
+        return
+    results = await conn.execute_batch(stmts)
+    if check_pid and results:
+        _check_direct_listen_pid(handshake_pid, results[0])
 
 
 def _quote_channel_ident(name: str) -> str:
@@ -47,14 +105,12 @@ class RawListener:
         self._pending_gap: ListenGap | None = None
 
     async def subscribe_initial(self) -> None:
-        if not self._channels or self._conn is None:
+        if self._conn is None:
             return
-        stmts = [
-            WireStmt(sql=f"LISTEN {_quote_channel_ident(ch)}", cacheable=False)
-            for ch in self._channels
-        ]
         try:
-            await self._conn.execute_batch(stmts)
+            await _subscribe_and_verify_direct(self._conn, self._channels)
+        except _ListenPoolerModeError:
+            raise
         except BaseException as exc:
             raise translate_wire_error(exc) from exc
 
@@ -97,12 +153,13 @@ class RawListener:
             conn: PgConnection | None = None
             try:
                 conn = await self._connect_fn()
-                if self._channels:
-                    stmts = [
-                        WireStmt(sql=f"LISTEN {_quote_channel_ident(ch)}", cacheable=False)
-                        for ch in self._channels
-                    ]
-                    await conn.execute_batch(stmts)
+                await _subscribe_and_verify_direct(conn, self._channels)
+            except _ListenPoolerModeError:
+                if conn is not None:
+                    with contextlib.suppress(OSError):
+                        conn.close()
+                self._closed = True
+                raise
             except OSError, ConnectionError, RuntimeError, TimeoutError:
                 if conn is not None:
                     with contextlib.suppress(OSError):
