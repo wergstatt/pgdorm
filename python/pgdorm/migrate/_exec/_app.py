@@ -22,6 +22,7 @@ from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
     UpgradeDryRunPlan,
+    read_only_ignore_tables,
 )
 from pgdorm.migrate._exec._runner import sync_schema
 from pgdorm.migrate._exec._tx_batch import _validate_migration_entries
@@ -233,7 +234,9 @@ class MigrationApp:
 
     @property
     def ignore_tables(self) -> frozenset[str]:
-        return self.policy.ignore_tables
+        return self.policy.ignore_tables | read_only_ignore_tables(
+            self.tables, primary_schema=self.schema
+        )
 
     @property
     def lock_policy(self) -> LockPolicy:
@@ -253,7 +256,7 @@ class MigrationApp:
             ),
             accept_schema=override.accept_schema or self.policy.accept_schema,
             schemas=override.schemas or self.policy.schemas,
-            ignore_tables=self.policy.ignore_tables | override.ignore_tables,
+            ignore_tables=self.ignore_tables | override.ignore_tables,
             lock_policy=override.lock_policy,
         )
 

@@ -21,6 +21,7 @@ from pgdorm.migrate._exec._policy import (
     MigrationTablesArg,
     apply_migration_role_delta,
     infer_target_schema,
+    read_only_ignore_tables,
     resolve_managed_schemas,
 )
 from pgdorm.migrate._exec._tx_batch import _require_rw_pool
@@ -97,11 +98,12 @@ async def baseline_schema(
     )
     tracked = frozenset(r.name for r in desired.roles) | as_of_roles
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
+    ro_ignore = read_only_ignore_tables(tbls, primary_schema=prim)
     live, live_cfks = await introspect_schemas_with_fks(
         pool,
         managed,
         primary_schema=prim,
-        ignore_tables=pol.ignore_tables,
+        ignore_tables=pol.ignore_tables | ro_ignore,
         type_tables=type_tbls,
         tracked_roles=tracked,
     )

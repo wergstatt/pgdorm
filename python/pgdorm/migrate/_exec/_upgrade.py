@@ -1,7 +1,7 @@
 """Versioned migration runner (`upgrade_schema`) and chain/schema helpers."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
@@ -38,6 +38,7 @@ from pgdorm.migrate._exec._policy import (
     check_replaces_state,
     infer_target_schema,
     migration_replaces,
+    read_only_ignore_tables,
     resolve_managed_schemas,
 )
 from pgdorm.migrate._exec._runner import _run_compiled_plan
@@ -477,6 +478,9 @@ async def upgrade_schema(
     inferred_schemas = explicit_schemas or _infer_schemas_from_chain(migs)
     raw_prim = infer_target_schema(schema or pool.search_path, tbls, schemas=inferred_schemas)
     prim = raw_prim.split(",", 1)[0].strip()
+    ro_ignore = read_only_ignore_tables(tbls, primary_schema=prim)
+    if ro_ignore:
+        pol = replace(pol, ignore_tables=pol.ignore_tables | ro_ignore)
     all_chain_ops = tuple(op for m in migs for op in m.ops)
     chain_managed = resolve_managed_schemas(prim, tbls, schemas=inferred_schemas, ops=all_chain_ops)
     history, live_fks = await _fetch_history_and_live_fks(

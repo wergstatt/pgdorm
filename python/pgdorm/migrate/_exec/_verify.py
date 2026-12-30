@@ -63,6 +63,7 @@ from pgdorm.migrate._exec._policy import (
     active_roles_from_migrations,
     check_replaces_state,
     infer_target_schema,
+    read_only_ignore_tables,
     resolve_managed_schemas,
     resolve_target,
 )
@@ -360,11 +361,12 @@ async def _check_drift_core(
     newly_declared = desired_roles - prev_tracked
     tracked = prev_tracked | desired_roles
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
+    ro_ignore = read_only_ignore_tables(tbls, primary_schema=prim)
     live_raw = await introspect_schemas(
         pool,
         managed_schemas,
         primary_schema=prim,
-        ignore_tables=target.ignore_tables,
+        ignore_tables=target.ignore_tables | ro_ignore,
         type_tables=type_tbls,
         tracked_roles=tracked,
     )
@@ -614,11 +616,12 @@ async def _plan_migration_core(
     newly_declared = desired_roles - prev_tracked
     tracked = prev_tracked | desired_roles
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
+    ro_ignore = read_only_ignore_tables(tbls, primary_schema=prim)
     live_raw, live_cfks = await finish_introspect_pass2(
         pool,
         pass1,
         primary_schema=prim,
-        ignore_tables=policy.ignore_tables,
+        ignore_tables=policy.ignore_tables | ro_ignore,
         type_tables=type_tbls,
         tracked_roles=tracked,
         include_cross_fks=True,

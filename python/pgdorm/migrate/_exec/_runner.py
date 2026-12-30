@@ -38,6 +38,8 @@ from pgdorm.migrate._exec._policy import (
     StepKey,
     StepRecordEvent,
     enforce_policy,
+    infer_target_schema,
+    read_only_ignore_tables,
 )
 from pgdorm.migrate._exec._tx_batch import (
     AfterHashCheck,
@@ -428,6 +430,16 @@ async def _check_sync_drift(
     )
 
 
+def _with_ro_ignore_tables(
+    pol: MigrationPolicy,
+    tables: Sequence[type],
+    schema_hint: str | None,
+) -> MigrationPolicy:
+    prim_hint = infer_target_schema(schema_hint, tables, schemas=pol.schemas)
+    ro_ignore = read_only_ignore_tables(tables, primary_schema=prim_hint.split(",", 1)[0].strip())
+    return replace(pol, ignore_tables=pol.ignore_tables | ro_ignore) if ro_ignore else pol
+
+
 async def sync_schema(
     pool: Pool,
     tables: MigrationTablesArg,
@@ -442,10 +454,11 @@ async def sync_schema(
     pol = policy or MigrationPolicy()
     if schemas is not None:
         pol = replace(pol, schemas=tuple(schemas))
+    t_tbls, t_roles, _, _ = _unpack_tables_arg(tables)
+    pol = _with_ro_ignore_tables(pol, t_tbls, schema or pool.search_path)
     plan, live_snap, latest, failed_rec = await _plan_migration_core(
         pool, tables, schema=schema, title=title, policy=pol, for_sync=True
     )
-    _, t_roles, _, _ = _unpack_tables_arg(tables)
     tracked = frozenset(r.name if isinstance(r, NamedProto) else str(r) for r in t_roles)
     managed_roles = tuple(sorted(tracked))
     if plan.is_empty:

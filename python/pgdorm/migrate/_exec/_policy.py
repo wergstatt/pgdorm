@@ -233,6 +233,19 @@ def _is_skippable_table_cls(cls: type) -> bool:
     return bool(meta.abstract or meta.temp_mode is not None or meta.read_only)
 
 
+def read_only_ignore_tables(
+    tables: Sequence[type], *, primary_schema: str = "public"
+) -> frozenset[str]:
+    """Return schema-qualified names for declared `read_only=True` tables to skip in live diffs."""
+    out: set[str] = set()
+    for cls in tables:
+        meta = TableInfo.try_of(cls)
+        if meta is not None and meta.read_only and meta.table:
+            sch = meta.schema or primary_schema
+            out.add(f"{sch}.{meta.table}")
+    return frozenset(out)
+
+
 def _schema_from_table_list(tables: Sequence[type]) -> str | None:
     for cls in tables:
         if _is_skippable_table_cls(cls):
