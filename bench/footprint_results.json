@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-29T23:57:22+00:00",
+  "generated_at": "2026-12-30T03:13:21+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "tuoskrowvzoq/81c054154d7d"
+    "vcs_revision": "vmvlnssrmkvn/5f08f274af17"
   },
   "contender_order": [
     "pgdorm",
@@ -23,26 +23,26 @@
       "version": "0.136.0",
       "driver": "psycopg[binary]",
       "package_count": 15,
-      "orm_wheel_bytes": 903857,
+      "orm_wheel_bytes": 955437,
       "driver_wheel_bytes": 4353682,
       "deps_wheel_bytes": 4492153,
-      "total_wheel_bytes": 9749692,
-      "orm_unpacked_bytes": 3379124,
+      "total_wheel_bytes": 9801272,
+      "orm_unpacked_bytes": 3594995,
       "driver_unpacked_bytes": 11029362,
       "deps_unpacked_bytes": 13822673,
-      "total_unpacked_bytes": 28231159,
+      "total_unpacked_bytes": 28447030,
       "import_stmt": "import pgdorm",
-      "import_ms_min": 148.4,
-      "import_ms_median": 152.96,
-      "import_instructions_median": 1294381377,
+      "import_ms_min": 146.23,
+      "import_ms_median": 151.04,
+      "import_instructions_median": 1311470184,
       "packages": [
         {
           "name": "pgdorm",
           "version": "0.136.0",
           "bucket": "orm",
           "wheel_filename": "pgdorm-0.136.0-py3-none-any.whl",
-          "wheel_bytes": 903857,
-          "unpacked_bytes": 3379124
+          "wheel_bytes": 955437,
+          "unpacked_bytes": 3594995
         },
         {
           "name": "psycopg-binary",
@@ -173,9 +173,9 @@
       "deps_unpacked_bytes": 18387806,
       "total_unpacked_bytes": 20910560,
       "import_stmt": "import sqldataclass, asyncpg",
-      "import_ms_min": 238.0,
-      "import_ms_median": 244.83,
-      "import_instructions_median": 1945334540,
+      "import_ms_min": 223.84,
+      "import_ms_median": 232.23,
+      "import_instructions_median": 1945693867,
       "packages": [
         {
           "name": "sqldataclass",
@@ -266,9 +266,9 @@
       "deps_unpacked_bytes": 14119098,
       "total_unpacked_bytes": 29097632,
       "import_stmt": "import oxyde",
-      "import_ms_min": 103.55,
-      "import_ms_median": 105.82,
-      "import_instructions_median": 842660827,
+      "import_ms_min": 101.56,
+      "import_ms_median": 103.23,
+      "import_instructions_median": 844224460,
       "packages": [
         {
           "name": "oxyde",
@@ -407,9 +407,9 @@
       "deps_unpacked_bytes": 13764832,
       "total_unpacked_bytes": 18699404,
       "import_stmt": "import iceaxe",
-      "import_ms_min": 132.73,
-      "import_ms_median": 134.08,
-      "import_instructions_median": 1058610401,
+      "import_ms_min": 122.4,
+      "import_ms_median": 127.25,
+      "import_instructions_median": 1059174527,
       "packages": [
         {
           "name": "iceaxe",
@@ -524,9 +524,9 @@
       "deps_unpacked_bytes": 1225117,
       "total_unpacked_bytes": 13717308,
       "import_stmt": "import sqlalchemy, sqlalchemy.orm, sqlalchemy.ext.asyncio, asyncpg",
-      "import_ms_min": 173.05,
-      "import_ms_median": 173.74,
-      "import_instructions_median": 1374373382,
+      "import_ms_min": 160.24,
+      "import_ms_median": 170.7,
+      "import_instructions_median": 1375614558,
       "packages": [
         {
           "name": "sqlalchemy",
@@ -577,9 +577,9 @@
       "deps_unpacked_bytes": 18387806,
       "total_unpacked_bytes": 20808263,
       "import_stmt": "import sqlmodel, asyncpg",
-      "import_ms_min": 225.37,
-      "import_ms_median": 226.03,
-      "import_instructions_median": 1805718439,
+      "import_ms_min": 203.84,
+      "import_ms_median": 214.83,
+      "import_instructions_median": 1806762836,
       "packages": [
         {
           "name": "sqlmodel",
@@ -670,9 +670,9 @@
       "deps_unpacked_bytes": 250324,
       "total_unpacked_bytes": 35130978,
       "import_stmt": "import django, psycopg",
-      "import_ms_min": 93.69,
-      "import_ms_median": 93.99,
-      "import_instructions_median": 782896622,
+      "import_ms_min": 88.0,
+      "import_ms_median": 91.61,
+      "import_instructions_median": 784582854,
       "packages": [
         {
           "name": "django",
